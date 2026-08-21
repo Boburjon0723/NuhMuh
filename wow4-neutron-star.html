@@ -253,12 +253,10 @@
       }
 
       if (m === "hold") {
-        photoAlpha = 1;
-        cosmosAlpha = 1;
+        // photoAlpha/cosmos ni setMode ichida 1 qilmaymiz — update sekin oshiradi
         for (const p of particles) {
           p.x = p.tx; p.y = p.ty;
           p.r = p.or; p.g = p.og; p.b = p.ob;
-          p.alpha = 0;
         }
       }
     }
@@ -411,9 +409,14 @@
       }
 
       if (mode === "return") {
-        cosmosAlpha = easeOutCubic(clamp(modeT / 1.8, 0, 1));
+        // Qorong‘u qoladi — faqat qaytayotgan nuqtalar yonadi
+        cosmosAlpha = 0;
+        photoAlpha = 0;
 
         let settled = 0;
+        let avgU = 0;
+        let active = 0;
+
         for (const p of particles) {
           p.px = p.x; p.py = p.y;
           const local = modeT - p.delay;
@@ -422,41 +425,53 @@
             continue;
           }
 
-          const u = easeOutCubic(clamp(local / 2.6, 0, 1));
+          // Uzoqroq, silliqroq qaytish
+          const u = easeOutCubic(clamp(local / 3.4, 0, 1));
+          avgU += u;
+          active++;
+
           p.x = lerp(p.farX, p.tx, u);
           p.y = lerp(p.farY, p.ty, u);
-          p.alpha = clamp(u * 1.4, 0, 1);
+          // Asta yonadi (birdan yorug‘ emas)
+          p.alpha = clamp(u * 1.15, 0, 1);
 
-          p.r = lerp(p.r, p.or, 0.06 + u * 0.08);
-          p.g = lerp(p.g, p.og, 0.06 + u * 0.08);
-          p.b = lerp(p.b, p.ob, 0.06 + u * 0.08);
-          p.size = lerp(2.2, 1.35, u);
+          p.r = lerp(p.r, p.or, 0.04 + u * 0.06);
+          p.g = lerp(p.g, p.og, 0.04 + u * 0.06);
+          p.b = lerp(p.b, p.ob, 0.04 + u * 0.06);
+          p.size = lerp(2.0, 1.35, u);
 
-          if (u > 0.92) settled++;
+          if (u > 0.95) settled++;
         }
 
         const form = settled / Math.max(1, particles.length);
-        if (modeT > 2.4) {
-          photoAlpha = easeOutCubic((modeT - 2.4) / 1.5) * clamp(form * 1.15, 0, 1);
+        const progress = active ? avgU / active : 0;
+
+        // Rasm faqat nuqtalar deyarli joyiga kelganda — juda sekin
+        if (form > 0.75 && progress > 0.85) {
+          const localPhoto = (modeT - 3.2) / 2.8;
+          photoAlpha = easeOutCubic(clamp(localPhoto, 0, 1)) * clamp((form - 0.75) / 0.25, 0, 1);
+        } else {
+          photoAlpha = 0;
         }
-        if (modeT > 5 || (modeT > 3.5 && form > 0.9 && photoAlpha > 0.9)) {
-          photoAlpha = 1;
+
+        if (modeT > 7 && photoAlpha > 0.97) {
           setMode("hold");
         }
         return;
       }
 
       if (mode === "hold") {
-        cosmosAlpha = 1;
-        photoAlpha = 1;
-        if (modeT > 5.5) setMode("star");
+        // Koinot ham birdan emas — sekin ochiladi
+        cosmosAlpha = lerp(cosmosAlpha, 1, 0.025);
+        photoAlpha = lerp(photoAlpha, 1, 0.04);
+        if (modeT > 6) setMode("star");
       }
     }
 
     function draw() {
       const t = performance.now() * 0.001;
-      const ox = (Math.random() - 0.5) * shake;
-      const oy = (Math.random() - 0.5) * shake;
+      const ox = Math.sin(t * 28) * shake * 0.25;
+      const oy = Math.cos(t * 25) * shake * 0.25;
 
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, W, H);
@@ -482,15 +497,16 @@
         ctx.stroke();
       }
 
-      const showParticles = mode !== "hold" && photoAlpha < 0.98;
-      if (showParticles) {
+      // Nuqtalar rasm bilan birga silliq aralashadi (birdan yo‘qolmaydi)
+      if (mode !== "hold" || photoAlpha < 0.99) {
+        const hide = mode === "hold" ? photoAlpha : photoAlpha * 0.85;
         for (const p of particles) {
-          const a = (p.alpha == null ? 1 : p.alpha) * (1 - photoAlpha * 0.9);
+          const a = (p.alpha == null ? 1 : p.alpha) * (1 - hide);
           if (a < 0.02) continue;
 
-          if (mode === "explode" || mode === "return") {
-            ctx.strokeStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},${a * 0.4})`;
-            ctx.lineWidth = p.size * dpr * 0.55;
+          if (mode === "explode" || (mode === "return" && photoAlpha < 0.5)) {
+            ctx.strokeStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},${a * 0.35})`;
+            ctx.lineWidth = p.size * dpr * 0.5;
             ctx.beginPath();
             ctx.moveTo(p.px, p.py);
             ctx.lineTo(p.x, p.y);
@@ -504,13 +520,11 @@
       }
       ctx.globalCompositeOperation = "source-over";
 
+      // Rasm — sekin paydo (shadow yo‘q, chaqnashmasin)
       if (portrait && photoAlpha > 0.01) {
-        ctx.save();
         ctx.globalAlpha = photoAlpha;
-        ctx.shadowColor = "rgba(180,210,255,0.35)";
-        ctx.shadowBlur = 28 * dpr * photoAlpha;
         ctx.drawImage(portrait.canvas, portrait.x, portrait.y, portrait.w, portrait.h);
-        ctx.restore();
+        ctx.globalAlpha = 1;
       }
 
       ctx.restore();
