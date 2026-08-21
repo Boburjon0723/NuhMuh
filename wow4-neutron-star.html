@@ -46,32 +46,30 @@
   <script src="photo.js"></script>
   <script>
     const canvas = document.getElementById("c");
-    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+    const ctx = canvas.getContext("2d", { alpha: false });
     const loader = document.getElementById("loader");
 
     let W = 0, H = 0, dpr = 1;
     let particles = [];
     let sparks = [];
-    let mode = "star";
+    let stars = [];
+    let cosmosImg = null;
+    let cosmosReady = false;
+    let mode = "star"; // star -> explode -> dark -> return -> hold
     let modeT = 0;
     let flash = 0;
     let shake = 0;
     let cosmosAlpha = 1;
     let photoAlpha = 0;
     let portrait = null;
-    let cosmosImg = null;
-    let cosmosReady = false;
-    let cosmosLayer = null;
-    let cosmosLayerW = 0;
-    let cosmosLayerH = 0;
 
     const lerp = (a, b, t) => a + (b - a) * t;
     const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const easeOutCubic = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
     const easeInOut = (t) => {
       t = clamp(t, 0, 1);
       return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
     };
-    const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
 
     const BLAST = [
       [255, 70, 120], [255, 150, 40], [255, 230, 90],
@@ -79,61 +77,37 @@
       [255, 90, 255], [255, 255, 230],
     ];
 
-    const isMobile = () => Math.min(window.innerWidth, window.innerHeight) < 700;
-
     function resize() {
-      // Pastroq dpr = silliqroq FPS
-      dpr = Math.min(window.devicePixelRatio || 1, isMobile() ? 1.25 : 1.5);
+      dpr = Math.min(window.devicePixelRatio || 1, 2);
       W = Math.floor(window.innerWidth * dpr);
       H = Math.floor(window.innerHeight * dpr);
       canvas.width = W;
       canvas.height = H;
       canvas.style.width = window.innerWidth + "px";
       canvas.style.height = window.innerHeight + "px";
-      cosmosLayer = null;
+      buildStars();
+    }
+
+    function buildStars() {
+      stars = [];
+      const n = Math.floor((W * H) / (9000 * dpr));
+      for (let i = 0; i < n; i++) {
+        stars.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          z: 0.3 + Math.random() * 0.7,
+          s: (0.6 + Math.random() * 1.8) * dpr,
+          tw: Math.random() * Math.PI * 2,
+          hue: 200 + Math.random() * 80,
+        });
+      }
+    }
+
+    resize();
+    window.addEventListener("resize", () => {
+      resize();
       if (img.complete && img.naturalWidth) buildScene(false);
-    }
-
-    function bakeCosmos(t) {
-      if (!cosmosReady || !cosmosImg) return null;
-      if (!cosmosLayer || cosmosLayerW !== W || cosmosLayerH !== H) {
-        cosmosLayer = document.createElement("canvas");
-        cosmosLayerW = W;
-        cosmosLayerH = H;
-        cosmosLayer.width = W;
-        cosmosLayer.height = H;
-      }
-      const c = cosmosLayer.getContext("2d");
-      c.fillStyle = "#000";
-      c.fillRect(0, 0, W, H);
-      const iw = cosmosImg.naturalWidth;
-      const ih = cosmosImg.naturalHeight;
-      const scale = Math.max(W / iw, H / ih) * 1.1;
-      const dw = iw * scale;
-      const dh = ih * scale;
-      const panX = Math.sin(t * 0.05) * (dw - W) * 0.12;
-      const panY = Math.cos(t * 0.04) * (dh - H) * 0.1;
-      c.drawImage(cosmosImg, (W - dw) / 2 + panX, (H - dh) / 2 + panY, dw, dh);
-      const veil = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.1, W / 2, H / 2, Math.min(W, H) * 0.8);
-      veil.addColorStop(0, "rgba(0,0,0,0.3)");
-      veil.addColorStop(0.6, "rgba(0,0,0,0.1)");
-      veil.addColorStop(1, "rgba(0,0,0,0.4)");
-      c.fillStyle = veil;
-      c.fillRect(0, 0, W, H);
-      return cosmosLayer;
-    }
-
-    // Har 3 kadrda bir bake — silliq pan, lekin arzon
-    let cosmosBakeT = -999;
-    let cosmosCache = null;
-    function getCosmos(t) {
-      if (!cosmosReady) return null;
-      if (!cosmosCache || t - cosmosBakeT > 0.05) {
-        cosmosCache = bakeCosmos(t);
-        cosmosBakeT = t;
-      }
-      return cosmosCache;
-    }
+    });
 
     class P {
       constructor(tx, ty, r, g, b) {
@@ -141,14 +115,15 @@
         this.or = r; this.og = g; this.ob = b;
         this.r = 200; this.g = 230; this.b = 255;
         this.x = W / 2; this.y = H / 2;
+        this.px = this.x; this.py = this.y;
         this.vx = 0; this.vy = 0;
-        this.size = 1.8 + Math.random() * 1.4;
+        this.size = 1.5 + Math.random() * 1.5;
         this.seed = Math.random() * Math.PI * 2;
         this.delay = 0;
         this.orbit = Math.random() * Math.PI * 2;
         this.alpha = 1;
         this.farX = 0; this.farY = 0;
-        this.ease = 5.5 + Math.random() * 2.5; // spring tezligi
+        this.ang = 0;
       }
     }
 
@@ -156,14 +131,13 @@
       constructor(x, y) {
         const c = BLAST[(Math.random() * BLAST.length) | 0];
         const ang = Math.random() * Math.PI * 2;
-        const sp = (5 + Math.random() * 18) * dpr;
-        this.x = x; this.y = y;
-        this.px = x; this.py = y;
+        const sp = (4 + Math.random() * 24) * dpr;
+        this.x = x; this.y = y; this.px = x; this.py = y;
         this.vx = Math.cos(ang) * sp;
         this.vy = Math.sin(ang) * sp;
         this.life = 1;
-        this.decay = 0.018 + Math.random() * 0.02;
-        this.size = (1.2 + Math.random() * 2.2) * dpr;
+        this.decay = 0.01 + Math.random() * 0.018;
+        this.size = (1 + Math.random() * 3) * dpr;
         this.r = c[0]; this.g = c[1]; this.b = c[2];
       }
     }
@@ -183,8 +157,8 @@
 
     function buildScene(reset = true) {
       particles = [];
-      const maxW = Math.min(W * 0.86, 500 * dpr);
-      const maxH = Math.min(H * 0.8, 680 * dpr);
+      const maxW = Math.min(W * 0.88, 560 * dpr);
+      const maxH = Math.min(H * 0.82, 760 * dpr);
       const s = Math.min(maxW / img.width, maxH / img.height);
       const pw = Math.max(1, Math.round(img.width * s));
       const ph = Math.max(1, Math.round(img.height * s));
@@ -199,18 +173,15 @@
       portrait = { canvas: pc, x: ox, y: oy, w: pw, h: ph };
 
       const { data } = pctx.getImageData(0, 0, pw, ph);
-      // Kamroq nuqta = silliq animatsiya (asosiy sabab shu edi)
-      const gap = isMobile() ? 4 : 3;
-      const maxParts = isMobile() ? 2800 : 4500;
-      let count = 0;
+      // Oldingidek zich nuqtalar
+      const gap = 2;
 
-      for (let y = 0; y < ph && count < maxParts; y += gap) {
-        for (let x = 0; x < pw && count < maxParts; x += gap) {
+      for (let y = 0; y < ph; y += gap) {
+        for (let x = 0; x < pw; x += gap) {
           const i = (y * pw + x) * 4;
           const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
           if (a < 120) continue;
           particles.push(new P(ox + x, oy + y, r, g, b));
-          count++;
         }
       }
       if (reset) setMode("star");
@@ -228,26 +199,24 @@
           p.orbit = Math.random() * Math.PI * 2;
           p.vx = 0; p.vy = 0;
           p.x = W / 2; p.y = H / 2;
+          p.px = p.x; p.py = p.y;
           p.alpha = 1;
         }
       }
 
       if (m === "explode") {
         photoAlpha = 0;
-        flash = 1;
-        shake = 10 * dpr;
-        sparks = [];
-        for (let i = 0; i < (isMobile() ? 60 : 100); i++) {
-          sparks.push(new Spark(W / 2, H / 2));
-        }
+        flash = 1.15;
+        shake = 14 * dpr;
+        for (let i = 0; i < 220; i++) sparks.push(new Spark(W / 2, H / 2));
         for (const p of particles) {
-          const ang = p.seed * 1.7 + Math.random() * 0.4;
-          // Turli tezlik — lekin yumshoq diapazon
-          const speed = (4 + Math.random() * 12) * dpr;
-          p.vx = Math.cos(ang) * speed;
-          p.vy = Math.sin(ang) * speed;
+          p.ang = Math.atan2(Math.sin(p.seed * 2.1), Math.cos(p.seed * 1.7)) + (Math.random() - 0.5) * 0.5;
+          const speed = (7 + Math.random() * 20) * dpr;
+          p.vx = Math.cos(p.ang) * speed;
+          p.vy = Math.sin(p.ang) * speed;
           const c = BLAST[(Math.random() * BLAST.length) | 0];
           p.r = c[0]; p.g = c[1]; p.b = c[2];
+          p.size = 1.5 + Math.random() * 2.2;
           p.alpha = 1;
         }
       }
@@ -273,12 +242,13 @@
         for (const p of particles) {
           p.x = p.farX;
           p.y = p.farY;
-          // Boshlang‘ich tezlik — rasm tomonga silliq
-          p.vx = (p.tx - p.farX) * 0.35;
-          p.vy = (p.ty - p.farY) * 0.35;
+          p.px = p.x;
+          p.py = p.y;
+          p.vx = 0;
+          p.vy = 0;
           p.alpha = 0;
           const dist = Math.hypot(p.farX - W / 2, p.farY - H / 2);
-          p.delay = (dist / (Math.min(W, H) + 1)) * 0.55 + Math.random() * 0.15;
+          p.delay = (dist / (Math.min(W, H) * 0.85)) * 0.85 + Math.random() * 0.2;
         }
       }
 
@@ -293,61 +263,95 @@
       }
     }
 
-    function drawNeutron(t, charge) {
-      const cx = W / 2, cy = H / 2;
-      const breathe = 0.88 + Math.sin(t * 2.4) * 0.07;
-      const R = Math.min(W, H) * (0.13 + charge * 0.09) * breathe;
+    function drawCosmos(t, alpha) {
+      if (alpha < 0.01) return;
+
+      if (cosmosReady && cosmosImg) {
+        const iw = cosmosImg.naturalWidth;
+        const ih = cosmosImg.naturalHeight;
+        const scale = Math.max(W / iw, H / ih) * (1.08 + Math.sin(t * 0.08) * 0.02);
+        const dw = iw * scale;
+        const dh = ih * scale;
+        const panX = Math.sin(t * 0.05) * (dw - W) * 0.15;
+        const panY = Math.cos(t * 0.04) * (dh - H) * 0.12;
+        const dx = (W - dw) / 2 + panX;
+        const dy = (H - dh) / 2 + panY;
+
+        ctx.save();
+        ctx.globalAlpha = alpha * 0.92;
+        ctx.drawImage(cosmosImg, dx, dy, dw, dh);
+        const veil = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.12, W / 2, H / 2, Math.min(W, H) * 0.75);
+        veil.addColorStop(0, `rgba(0,0,0,${0.35 * alpha})`);
+        veil.addColorStop(0.55, `rgba(0,0,0,${0.12 * alpha})`);
+        veil.addColorStop(1, `rgba(0,0,0,${0.45 * alpha})`);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = veil;
+        ctx.fillRect(0, 0, W, H);
+        ctx.restore();
+      }
 
       ctx.globalCompositeOperation = "lighter";
-      const aura = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.2);
-      aura.addColorStop(0, `rgba(200,230,255,${0.55 + charge * 0.25})`);
-      aura.addColorStop(0.3, `rgba(100,160,255,${0.2 + charge * 0.15})`);
-      aura.addColorStop(0.65, `rgba(160,80,255,${0.08 + charge * 0.1})`);
+      for (const s of stars) {
+        const tw = 0.25 + Math.sin(t * 2 + s.tw) * 0.3;
+        ctx.fillStyle = `hsla(${s.hue},70%,90%,${tw * s.z * alpha * 0.55})`;
+        const sz = s.s * s.z * 0.85;
+        ctx.fillRect(s.x, s.y, sz, sz);
+      }
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    function drawNeutron(t, charge) {
+      const cx = W / 2, cy = H / 2;
+      const breathe = 0.85 + Math.sin(t * 2.8) * 0.08 + Math.sin(t * 5.5) * 0.03;
+      const R = Math.min(W, H) * (0.14 + charge * 0.1) * breathe;
+
+      ctx.globalCompositeOperation = "lighter";
+
+      const aura = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.4);
+      aura.addColorStop(0, `rgba(200,230,255,${0.5 + charge * 0.3})`);
+      aura.addColorStop(0.25, `rgba(100,160,255,${0.22 + charge * 0.2})`);
+      aura.addColorStop(0.55, `rgba(160,80,255,${0.1 + charge * 0.12})`);
       aura.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = aura;
       ctx.fillRect(0, 0, W, H);
 
       ctx.save();
       ctx.translate(cx, cy);
-      ctx.rotate(t * 0.45);
-      for (let i = 0; i < 8; i++) {
-        ctx.rotate(Math.PI / 4);
-        const hue = (i * 45 + t * 40) % 360;
-        const beam = ctx.createLinearGradient(0, 0, R * (1.4 + charge), 0);
-        beam.addColorStop(0, `hsla(${hue},100%,80%,${0.4 + charge * 0.35})`);
+      ctx.rotate(t * 0.55);
+      for (let i = 0; i < 12; i++) {
+        ctx.rotate(Math.PI / 6);
+        const hue = (i * 30 + t * 50) % 360;
+        const beam = ctx.createLinearGradient(0, 0, R * (1.5 + charge), 0);
+        beam.addColorStop(0, `hsla(${hue},100%,80%,${0.45 + charge * 0.4})`);
         beam.addColorStop(1, "rgba(0,0,0,0)");
         ctx.fillStyle = beam;
-        ctx.fillRect(0, -dpr, R * (1.4 + charge), 2 * dpr);
+        ctx.fillRect(0, -1.5 * dpr, R * (1.5 + charge), 3 * dpr);
       }
       ctx.restore();
 
-      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.65);
+      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.7);
       core.addColorStop(0, "#fff");
-      core.addColorStop(0.2, `hsla(${200 + charge * 50},100%,85%,1)`);
-      core.addColorStop(0.5, `hsla(${270},100%,55%,0.55)`);
+      core.addColorStop(0.18, `hsla(${200 + charge * 60},100%,85%,1)`);
+      core.addColorStop(0.45, `hsla(${270},100%,55%,0.65)`);
       core.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = core;
       ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+
       ctx.globalCompositeOperation = "source-over";
     }
 
     function update(dt) {
-      // dt ni barqarorlashtirish — FPS past bo‘lsa ham “sakramasın”
-      dt = clamp(dt, 0.001, 0.032);
       modeT += dt;
       const t = performance.now() * 0.001;
-
-      if (flash > 0) flash = Math.max(0, flash - dt * 1.8);
-      if (shake > 0) shake = Math.max(0, shake - dt * 22 * dpr);
+      if (flash > 0) flash = Math.max(0, flash - dt * 1.5);
+      if (shake > 0) shake = Math.max(0, shake - dt * 30 * dpr);
 
       for (let i = sparks.length - 1; i >= 0; i--) {
         const s = sparks[i];
         s.px = s.x; s.py = s.y;
-        s.x += s.vx * (dt * 60);
-        s.y += s.vy * (dt * 60);
-        s.vx *= Math.pow(0.96, dt * 60);
-        s.vy *= Math.pow(0.96, dt * 60);
-        s.life -= s.decay * (dt * 60);
+        s.x += s.vx; s.y += s.vy;
+        s.vx *= 0.975; s.vy *= 0.975;
+        s.life -= s.decay;
         if (s.life <= 0) sparks.splice(i, 1);
       }
 
@@ -355,46 +359,45 @@
         cosmosAlpha = 1;
         photoAlpha = 0;
         const charge = easeInOut(modeT / 4);
-        const follow = 1 - Math.pow(0.0008, dt); // FPS mustaqil silliq follow
         for (const p of particles) {
-          p.orbit += (0.7 + charge * 1.6) * dt;
-          const rad = (5 + Math.sin(t * 2 + p.seed) * 2.5 + charge * 16) * dpr;
+          p.orbit += (0.8 + charge * 2) * dt;
+          const rad = (5 + Math.sin(t * 2 + p.seed) * 3 + charge * 20) * dpr;
           const tx = W / 2 + Math.cos(p.orbit) * rad;
           const ty = H / 2 + Math.sin(p.orbit * 1.05) * rad * 0.72;
-          p.x = lerp(p.x, tx, follow);
-          p.y = lerp(p.y, ty, follow);
+          p.px = p.x; p.py = p.y;
+          p.x = lerp(p.x, tx, 0.14);
+          p.y = lerp(p.y, ty, 0.14);
           const c = BLAST[(Math.floor(p.seed * 4 + t) % BLAST.length)];
-          p.r = lerp(p.r, lerp(210, c[0], charge), follow);
-          p.g = lerp(p.g, lerp(230, c[1], charge), follow);
-          p.b = lerp(p.b, lerp(255, c[2], charge), follow);
-          p.alpha = 1;
+          p.r = lerp(p.r, lerp(210, c[0], charge), 0.1);
+          p.g = lerp(p.g, lerp(230, c[1], charge), 0.1);
+          p.b = lerp(p.b, lerp(255, c[2], charge), 0.1);
         }
-        if (modeT > 3.4) shake = (modeT - 3.4) * 8 * dpr;
+        if (modeT > 3.3) shake = (modeT - 3.3) * 12 * dpr;
         if (modeT >= 4) setMode("explode");
         return;
       }
 
       if (mode === "explode") {
-        const fade = easeInOut(clamp(modeT / 2.8, 0, 1));
+        const fade = easeInOut(clamp(modeT / 2.6, 0, 1));
         cosmosAlpha = 1 - fade;
-        // Drag — silliq sekinlashish (tezlanish emas!)
-        const drag = Math.pow(0.985, dt * 60);
+        if (modeT > 0.25 && modeT < 0.3) {
+          for (let i = 0; i < 70; i++) sparks.push(new Spark(W / 2, H / 2));
+        }
         let visible = 0;
         for (const p of particles) {
-          p.x += p.vx * (dt * 60);
-          p.y += p.vy * (dt * 60);
-          p.vx *= drag;
-          p.vy *= drag;
+          p.px = p.x; p.py = p.y;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 1.01;
+          p.vy *= 1.01;
           const dist = Math.hypot(p.x - W / 2, p.y - H / 2);
-          const distFade = clamp(dist / (Math.min(W, H) * 0.6), 0, 1);
-          // Alpha ham silliq
-          const targetA = Math.max(0, 1 - Math.max(fade, distFade * 0.9));
-          p.alpha = lerp(p.alpha, targetA, 1 - Math.pow(0.01, dt));
-          if (p.alpha > 0.03) visible++;
+          const distFade = clamp(dist / (Math.min(W, H) * 0.55), 0, 1);
+          p.alpha = Math.max(0, 1 - Math.max(fade, distFade * 0.85));
+          if (p.alpha > 0.04) visible++;
         }
-        for (const s of sparks) s.decay = Math.max(s.decay, 0.03);
+        for (const s of sparks) s.decay = Math.max(s.decay, 0.025);
 
-        if (modeT > 2.4 && (visible / particles.length < 0.05 || modeT > 3.4)) {
+        if (modeT > 2.5 && (visible / particles.length < 0.04 || modeT > 3.2)) {
           setMode("dark");
         }
         return;
@@ -408,39 +411,35 @@
       }
 
       if (mode === "return") {
-        cosmosAlpha = easeOut(clamp(modeT / 1.6, 0, 1));
-        let settled = 0;
+        cosmosAlpha = easeOutCubic(clamp(modeT / 1.8, 0, 1));
 
+        let settled = 0;
         for (const p of particles) {
+          p.px = p.x; p.py = p.y;
           const local = modeT - p.delay;
           if (local < 0) {
-            p.alpha = lerp(p.alpha, 0, 0.2);
+            p.alpha = 0;
             continue;
           }
 
-          // Spring fizikasi — FPS dan mustaqil, silliq
-          const damp = Math.pow(0.08, dt);
-          p.vx += (p.tx - p.x) * p.ease * dt;
-          p.vy += (p.ty - p.y) * p.ease * dt;
-          p.vx *= damp;
-          p.vy *= damp;
-          p.x += p.vx * dt * 60 * 0.35;
-          p.y += p.vy * dt * 60 * 0.35;
+          const u = easeOutCubic(clamp(local / 2.6, 0, 1));
+          p.x = lerp(p.farX, p.tx, u);
+          p.y = lerp(p.farY, p.ty, u);
+          p.alpha = clamp(u * 1.4, 0, 1);
 
-          const dist = Math.hypot(p.tx - p.x, p.ty - p.y);
-          p.alpha = lerp(p.alpha, 1, 1 - Math.pow(0.05, dt));
-          p.r = lerp(p.r, p.or, 1 - Math.pow(0.08, dt));
-          p.g = lerp(p.g, p.og, 1 - Math.pow(0.08, dt));
-          p.b = lerp(p.b, p.ob, 1 - Math.pow(0.08, dt));
+          p.r = lerp(p.r, p.or, 0.06 + u * 0.08);
+          p.g = lerp(p.g, p.og, 0.06 + u * 0.08);
+          p.b = lerp(p.b, p.ob, 0.06 + u * 0.08);
+          p.size = lerp(2.2, 1.35, u);
 
-          if (dist < 2.5 * dpr && Math.hypot(p.vx, p.vy) < 8) settled++;
+          if (u > 0.92) settled++;
         }
 
         const form = settled / Math.max(1, particles.length);
-        if (modeT > 2.2) {
-          photoAlpha = easeOut((modeT - 2.2) / 1.4) * clamp(form * 1.2, 0, 1);
+        if (modeT > 2.4) {
+          photoAlpha = easeOutCubic((modeT - 2.4) / 1.5) * clamp(form * 1.15, 0, 1);
         }
-        if (modeT > 5.2 || (modeT > 3.2 && form > 0.88 && photoAlpha > 0.85)) {
+        if (modeT > 5 || (modeT > 3.5 && form > 0.9 && photoAlpha > 0.9)) {
           photoAlpha = 1;
           setMode("hold");
         }
@@ -456,70 +455,72 @@
 
     function draw() {
       const t = performance.now() * 0.001;
-      // Random emas — silliq tebranish
-      const ox = Math.sin(t * 40) * shake * 0.35;
-      const oy = Math.cos(t * 37) * shake * 0.35;
+      const ox = (Math.random() - 0.5) * shake;
+      const oy = (Math.random() - 0.5) * shake;
 
       ctx.fillStyle = "#000";
       ctx.fillRect(0, 0, W, H);
+
       if (mode === "dark") return;
 
       ctx.save();
       ctx.translate(ox, oy);
 
-      if (cosmosAlpha > 0.01) {
-        const layer = getCosmos(t);
-        if (layer) {
-          ctx.globalAlpha = cosmosAlpha;
-          ctx.drawImage(layer, 0, 0);
-          ctx.globalAlpha = 1;
-        }
+      drawCosmos(t, cosmosAlpha);
+
+      if (mode === "star") {
+        drawNeutron(t, easeInOut(modeT / 4));
       }
 
-      if (mode === "star") drawNeutron(t, easeInOut(modeT / 4));
-
-      // Sparks (kam sonli)
-      if (sparks.length) {
-        ctx.globalCompositeOperation = "lighter";
-        for (const s of sparks) {
-          ctx.strokeStyle = `rgba(${s.r},${s.g},${s.b},${s.life * 0.7})`;
-          ctx.lineWidth = s.size * 0.55;
-          ctx.beginPath();
-          ctx.moveTo(s.px, s.py);
-          ctx.lineTo(s.x, s.y);
-          ctx.stroke();
-        }
-        ctx.globalCompositeOperation = "source-over";
+      ctx.globalCompositeOperation = "lighter";
+      for (const s of sparks) {
+        ctx.strokeStyle = `rgba(${s.r},${s.g},${s.b},${s.life * 0.75})`;
+        ctx.lineWidth = s.size * 0.6;
+        ctx.beginPath();
+        ctx.moveTo(s.px, s.py);
+        ctx.lineTo(s.x, s.y);
+        ctx.stroke();
       }
 
-      // Zarrachalar — trail yo‘q (shu ham qotirardi)
-      if (mode !== "hold" && photoAlpha < 0.97) {
-        ctx.globalCompositeOperation = mode === "explode" ? "lighter" : "source-over";
-        for (let i = 0; i < particles.length; i++) {
-          const p = particles[i];
-          const a = p.alpha * (1 - photoAlpha * 0.9);
-          if (a < 0.03) continue;
+      const showParticles = mode !== "hold" && photoAlpha < 0.98;
+      if (showParticles) {
+        for (const p of particles) {
+          const a = (p.alpha == null ? 1 : p.alpha) * (1 - photoAlpha * 0.9);
+          if (a < 0.02) continue;
+
+          if (mode === "explode" || mode === "return") {
+            ctx.strokeStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},${a * 0.4})`;
+            ctx.lineWidth = p.size * dpr * 0.55;
+            ctx.beginPath();
+            ctx.moveTo(p.px, p.py);
+            ctx.lineTo(p.x, p.y);
+            ctx.stroke();
+          }
+
           ctx.fillStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},${a})`;
-          const sz = p.size * (mode === "star" ? 0.75 : 1) * dpr * 0.85;
+          const sz = p.size * dpr * (mode === "star" ? 0.7 : 1);
           ctx.fillRect(p.x, p.y, sz, sz);
         }
-        ctx.globalCompositeOperation = "source-over";
       }
+      ctx.globalCompositeOperation = "source-over";
 
       if (portrait && photoAlpha > 0.01) {
+        ctx.save();
         ctx.globalAlpha = photoAlpha;
-        ctx.drawImage(portrait.canvas, portrait.x, portrait.y);
-        ctx.globalAlpha = 1;
+        ctx.shadowColor = "rgba(180,210,255,0.35)";
+        ctx.shadowBlur = 28 * dpr * photoAlpha;
+        ctx.drawImage(portrait.canvas, portrait.x, portrait.y, portrait.w, portrait.h);
+        ctx.restore();
       }
 
       ctx.restore();
 
       if (flash > 0.01 && mode === "explode") {
-        const f = Math.min(1, flash) * Math.max(0, 1 - modeT * 0.65);
-        if (f > 0.02) {
-          const fg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.min(W, H) * 0.65);
-          fg.addColorStop(0, `rgba(255,255,255,${f * 0.8})`);
-          fg.addColorStop(0.45, `rgba(255,160,220,${f * 0.25})`);
+        const f = Math.min(1, flash) * Math.max(0, 1 - modeT * 0.7);
+        if (f > 0.01) {
+          const fg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.min(W, H) * 0.7);
+          fg.addColorStop(0, `rgba(255,255,255,${f * 0.85})`);
+          fg.addColorStop(0.4, `rgba(255,170,220,${f * 0.35})`);
           fg.addColorStop(1, "rgba(0,0,0,0)");
           ctx.fillStyle = fg;
           ctx.fillRect(0, 0, W, H);
@@ -529,15 +530,12 @@
 
     let last = performance.now();
     function loop(now) {
-      const dt = (now - last) / 1000;
+      const dt = Math.min(0.033, (now - last) / 1000);
       last = now;
       update(dt);
       draw();
       requestAnimationFrame(loop);
     }
-
-    window.addEventListener("resize", resize);
-    resize();
 
     img.onload = () => {
       buildScene(true);
@@ -547,7 +545,7 @@
     img.src = sources[si++];
 
     cosmosImg = new Image();
-    cosmosImg.onload = () => { cosmosReady = true; cosmosCache = null; };
+    cosmosImg.onload = () => { cosmosReady = true; };
     cosmosImg.src = "cosmos.png";
   </script>
 </body>
