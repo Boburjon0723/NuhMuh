@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Portret Lab</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Syne:wght@400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #050507;
+      --text: #f5f1ea;
+      --muted: #8a847a;
+      --a: #ff6b4a;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, #1a0f14 0%, transparent 55%),
+        var(--bg);
+      color: var(--text);
+      font-family: Syne, sans-serif;
+      padding: 56px 22px 80px;
+    }
+    .wrap { max-width: 880px; margin: 0 auto; }
+    .eyebrow {
+      font-size: 11px; letter-spacing: 0.32em; text-transform: uppercase;
+      color: var(--a); margin-bottom: 18px;
+    }
+    h1 {
+      font-family: "Instrument Serif", serif;
+      font-weight: 400;
+      font-size: clamp(42px, 9vw, 72px);
+      line-height: 0.95;
+      margin-bottom: 14px;
+    }
+    h1 em { font-style: italic; color: #c4b8a8; }
+    .lead {
+      color: var(--muted);
+      font-size: 15px;
+      max-width: 420px;
+      line-height: 1.55;
+      margin-bottom: 48px;
+    }
+    .list { display: flex; flex-direction: column; gap: 12px; }
+    a.row {
+      display: grid;
+      grid-template-columns: 64px 1fr auto;
+      gap: 18px;
+      align-items: center;
+      padding: 22px 24px;
+      text-decoration: none;
+      color: inherit;
+      border: 1px solid rgba(255,255,255,0.07);
+      background: rgba(255,255,255,0.02);
+      transition: background .2s, border-color .2s, transform .2s;
+    }
+    a.row:hover {
+      background: rgba(255,107,74,0.06);
+      border-color: rgba(255,107,74,0.35);
+      transform: translateX(4px);
+    }
+    .n {
+      font-family: "Instrument Serif", serif;
+      font-size: 28px;
+      color: var(--a);
+    }
+    .t { font-weight: 600; font-size: 18px; margin-bottom: 4px; }
+    .d { color: var(--muted); font-size: 13px; line-height: 1.45; font-weight: 400; }
+    .go { color: var(--a); font-size: 20px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <p class="eyebrow">2 ta tanlov</p>
+    <h1>Faqat <em>eng zo‘rlari</em>.</h1>
+    <p class="lead">1 — 3D chang. 3 — yonish. 4 — neytron yulduz portlashi (mobile).</p>
+
+    <div class="list">
+      <a class="row" href="wow1-depth-bloom.html">
+        <div class="n">01</div>
+        <div>
+          <div class="t">Depth Bloom Dust</div>
+          <div class="d">WebGL · 3D chang · bloom yorug‘lik · sichqoncha bilan aylantirish</div>
+        </div>
+        <div class="go">→</div>
+      </a>
+      <a class="row" href="wow3-ash-cinema.html">
+        <div class="n">03</div>
+        <div>
+          <div class="t">Ash Cinema</div>
+          <div class="d">Avtomatik tsikl · yonish · kul · jonli qayta yig‘ilish</div>
+        </div>
+        <div class="go">→</div>
+      </a>
+      <a class="row" href="wow4-neutron-star.html">
+        <div class="n">04</div>
+        <div>
+          <div class="t">Neutron Star</div>
+          <div class="d">Qora kosmos · neytron yulduz · 4s portlash · rasmga yig‘ilish · mobile</div>
+        </div>
+        <div class="go">→</div>
+      </a>
+    </div>
+  </div>
+</body>
+</html>

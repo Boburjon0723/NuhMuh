@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ash Cinema</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: #050408;
+      overflow: hidden;
+      min-height: 100vh;
+      font-family: system-ui, sans-serif;
+      color: #f0ebe4;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud {
+      position: fixed; left: 20px; bottom: 18px; z-index: 3;
+      font-size: 12px; color: #8a837a;
+    }
+    .hud a { color: #ffb347; text-decoration: none; text-transform: uppercase; letter-spacing: 0.16em; }
+    .title {
+      position: fixed; top: 28px; left: 0; right: 0; text-align: center;
+      z-index: 3; pointer-events: none;
+      font-size: 11px; letter-spacing: 0.35em; text-transform: uppercase; color: #ffb347;
+    }
+    #loader {
+      position: fixed; inset: 0; display: grid; place-items: center;
+      background: #050408; z-index: 10; letter-spacing: 0.22em;
+      text-transform: uppercase; font-size: 11px; color: #ffb347;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Sahna tayyorlanmoqda...</div>
+  <div class="title">Ash Cinema</div>
+  <canvas id="c"></canvas>
+  <div class="hud"><a href="index.html">← Orqaga</a></div>
+
+  <script src="photo.js"></script>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const loader = document.getElementById("loader");
+
+    let W = 0, H = 0;
+    let particles = [];
+    // hold -> burn -> ash -> reform -> hold -> ...
+    let mode = "hold";
+    let modeT = 0;
+    let ox = 0, oy = 0, pw = 1, ph = 1;
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    const sources = [
+      typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null,
+      "rasm.jpg",
+      "photo_2026-08-21_20-48-30.jpg",
+    ].filter(Boolean);
+    let srcI = 0;
+    function loadNext() {
+      if (srcI >= sources.length) {
+        loader.textContent = "Rasm topilmadi";
+        return;
+      }
+      img.src = sources[srcI++];
+    }
+    img.onerror = loadNext;
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    resize();
+
+    class Ember {
+      constructor(x, y, r, g, b) {
+        this.ox = x; this.oy = y;
+        this.x = x; this.y = y;
+        this.or = r; this.og = g; this.ob = b;
+        this.r = r; this.g = g; this.b = b;
+        this.vx = 0; this.vy = 0;
+        this.size = 2;
+        this.seed = Math.random() * Math.PI * 2;
+        // qayta yig‘ilish kechikishi — to‘lqin bilan keladi
+        this.delay = Math.random() * 1.8;
+        this.burned = false;
+      }
+    }
+
+    function build() {
+      particles = [];
+      const maxW = Math.min(520, W * 0.72);
+      const maxH = Math.min(720, H * 0.78);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      pw = Math.max(1, Math.round(img.width * s));
+      ph = Math.max(1, Math.round(img.height * s));
+      ox = (W - pw) / 2;
+      oy = (H - ph) / 2;
+
+      const off = document.createElement("canvas");
+      off.width = pw;
+      off.height = ph;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0, pw, ph);
+      const { data } = octx.getImageData(0, 0, pw, ph);
+      const gap = 3;
+
+      for (let y = 0; y < ph; y += gap) {
+        for (let x = 0; x < pw; x += gap) {
+          const i = (y * pw + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+          if (a < 140) continue;
+          if (r > 215 && g > 215 && b > 215) continue;
+          if ((r + g + b) / 3 > 232) continue;
+          const p = new Ember(ox + x, oy + y, r, g, b);
+          // yuqoridagilar biroz kechroq qaytadi
+          p.delay = ((y / ph) * 1.2) + Math.random() * 0.9;
+          particles.push(p);
+        }
+      }
+    }
+
+    function setMode(m) {
+      mode = m;
+      modeT = 0;
+      if (m === "hold") {
+        for (const p of particles) {
+          p.burned = false;
+          p.vx *= 0.2;
+          p.vy *= 0.2;
+        }
+      }
+      if (m === "burn") {
+        for (const p of particles) p.burned = false;
+      }
+      if (m === "reform") {
+        for (const p of particles) {
+          // turli vaqtda uyga qaytish
+          p.delay = ((p.oy - oy) / ph) * 1.4 + Math.random() * 1.1;
+        }
+      }
+    }
+
+    function breathOffset(p, t) {
+      return {
+        x: Math.sin(t * 1.1 + p.seed) * 0.55 + Math.sin(t * 0.4 + p.seed * 2) * 0.25,
+        y: Math.cos(t * 0.85 + p.seed) * 0.4,
+      };
+    }
+
+    function update(dt) {
+      modeT += dt;
+      const t = performance.now() * 0.001;
+
+      if (mode === "hold") {
+        for (const p of particles) {
+          const b = breathOffset(p, t);
+          // yumshoq spring — hech qachon “snap” yo‘q
+          p.vx += (p.ox + b.x - p.x) * 0.045;
+          p.vy += (p.oy + b.y - p.y) * 0.045;
+          p.vx *= 0.86;
+          p.vy *= 0.86;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.r += (p.or - p.r) * 0.08;
+          p.g += (p.og - p.g) * 0.08;
+          p.b += (p.ob - p.b) * 0.08;
+          p.size = 2;
+        }
+        if (modeT > 2.8) setMode("burn");
+        return;
+      }
+
+      if (mode === "burn") {
+        const wave = (modeT / 2.3) * ph;
+        for (const p of particles) {
+          const fromBottom = ph - (p.oy - oy);
+          if (fromBottom < wave + 24) {
+            p.burned = true;
+            p.vx += (Math.random() - 0.5) * 1.6;
+            p.vy -= 1.0 + Math.random() * 2.2;
+            p.r = 255;
+            p.g = 90 + Math.random() * 100;
+            p.b = 20 + Math.random() * 40;
+            p.size = 2 + Math.random() * 2.2;
+          }
+          if (p.burned) {
+            p.x += p.vx;
+            p.y += p.vy;
+            p.vx *= 0.97;
+            p.vy *= 0.98;
+          } else {
+            const b = breathOffset(p, t);
+            p.x = p.ox + b.x;
+            p.y = p.oy + b.y;
+          }
+        }
+        if (modeT > 2.5) setMode("ash");
+        return;
+      }
+
+      if (mode === "ash") {
+        for (const p of particles) {
+          p.vx += Math.sin(t * 2 + p.seed) * 0.32;
+          p.vy -= 0.75 + Math.random() * 1.0;
+          p.x += p.vx;
+          p.y += p.vy;
+          p.vx *= 0.99;
+          const k = 0.06;
+          p.r = p.r * (1 - k) + 168 * k;
+          p.g = p.g * (1 - k) + 162 * k;
+          p.b = p.b * (1 - k) + 158 * k;
+          p.size = 1.3 + Math.random();
+        }
+        if (modeT > 2.6) setMode("reform");
+        return;
+      }
+
+      if (mode === "reform") {
+        // sekin, to‘lqinli qaytish — oxiri “snap” qilmaydi
+        let settled = 0;
+        for (const p of particles) {
+          const localT = modeT - p.delay;
+          if (localT < 0) {
+            // hali kutmoqda — sekin suzib tursin
+            p.vx *= 0.98;
+            p.vy *= 0.98;
+            p.x += p.vx * 0.3;
+            p.y += p.vy * 0.3 + Math.sin(t + p.seed) * 0.15;
+            continue;
+          }
+
+          const b = breathOffset(p, t);
+          const tx = p.ox + b.x;
+          const ty = p.oy + b.y;
+          const dx = tx - p.x;
+          const dy = ty - p.y;
+          const dist = Math.hypot(dx, dy);
+
+          // uzoqda tezroq, yaqinlashganda sekinlashadi (ease-out)
+          const pull = 0.012 + Math.min(0.045, dist * 0.00035);
+          p.vx += dx * pull;
+          p.vy += dy * pull;
+          p.vx *= 0.90;
+          p.vy *= 0.90;
+          p.x += p.vx;
+          p.y += p.vy;
+
+          // rang asta tiklanadi
+          const ck = 0.025 + Math.min(0.04, (1 / (dist + 8)) * 0.5);
+          p.r += (p.or - p.r) * ck;
+          p.g += (p.og - p.g) * ck;
+          p.b += (p.ob - p.b) * ck;
+          p.size += (2 - p.size) * 0.04;
+
+          if (dist < 3.5 && Math.hypot(p.vx, p.vy) < 0.4) settled++;
+        }
+
+        const ready = settled / particles.length;
+        // hammasi joyiga “deyarli” kelganda hold — lekin nafas davom etadi
+        if (modeT > 7.5 || (modeT > 4.5 && ready > 0.92)) {
+          setMode("hold");
+        }
+      }
+    }
+
+    function draw() {
+      if (mode === "burn" || mode === "ash") {
+        ctx.fillStyle = "rgba(5,4,8,0.2)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.globalCompositeOperation = "lighter";
+      } else {
+        ctx.fillStyle = "#050408";
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      for (let i = 0; i < particles.length; i++) {
+        const p = particles[i];
+        ctx.fillStyle = "rgb(" + (p.r | 0) + "," + (p.g | 0) + "," + (p.b | 0) + ")";
+        ctx.fillRect(p.x, p.y, p.size, p.size);
+      }
+
+      ctx.globalCompositeOperation = "source-over";
+
+      if (mode === "burn") {
+        const g = ctx.createRadialGradient(W / 2, oy + ph, 10, W / 2, oy + ph * 0.25, ph * 1.1);
+        g.addColorStop(0, "rgba(255,120,30,0.22)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    function boot() {
+      build();
+      setMode("hold");
+      loader.classList.add("hide");
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("resize", () => {
+      resize();
+      if (img.complete && img.naturalWidth) {
+        build();
+        setMode("hold");
+      }
+    });
+
+    img.onload = boot;
+    loadNext();
+  </script>
+</body>
+</html>

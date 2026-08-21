@@ -1,0 +1,153 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>02 — Liquid Mirror</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      min-height: 100vh; background: #08080c; overflow: hidden;
+      display: grid; place-items: center; font-family: system-ui, sans-serif; color: #efe8df;
+    }
+    .frame {
+      position: relative;
+      max-width: 92vw; max-height: 86vh;
+      box-shadow: 0 40px 100px rgba(0,0,0,.65), 0 0 0 1px rgba(255,255,255,.05);
+      overflow: hidden;
+    }
+    canvas { display: block; width: 100%; height: auto; }
+    .hud { position: fixed; left: 24px; bottom: 22px; z-index: 2; }
+    .hud a { color: #9ec9ff; text-decoration: none; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+    .hud p { margin-top: 8px; font-size: 13px; color: #8a939f; }
+    #loader {
+      position: fixed; inset: 0; display: grid; place-items: center; background: #08080c;
+      z-index: 5; letter-spacing: .2em; text-transform: uppercase; font-size: 12px; color: #9ec9ff;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Suyuq oynа tayyorlanmoqda...</div>
+  <div class="frame"><canvas id="c"></canvas></div>
+  <div class="hud">
+    <a href="index.html">← Galereya</a>
+    <p>Sichqonchani yuriting — suv to‘lqini · Bosish — kuchli ripple</p>
+  </div>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const loader = document.getElementById("loader");
+    const img = new Image();
+    img.src = "rasm.jpg";
+
+    let W, H, srcCanvas, ripples = [], mouse = { x: 0, y: 0 };
+
+    function fit() {
+      const maxW = Math.min(680, window.innerWidth * 0.9);
+      const maxH = Math.min(880, window.innerHeight * 0.86);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      W = canvas.width = Math.round(img.width * s);
+      H = canvas.height = Math.round(img.height * s);
+      srcCanvas = document.createElement("canvas");
+      srcCanvas.width = W; srcCanvas.height = H;
+      srcCanvas.getContext("2d").drawImage(img, 0, 0, W, H);
+    }
+
+    function addRipple(x, y, force = 1) {
+      ripples.push({ x, y, r: 0, max: 220 + force * 40, force, alpha: 0.55 * force });
+    }
+
+    function local(e) {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        x: (e.clientX - rect.left) * (W / rect.width),
+        y: (e.clientY - rect.top) * (H / rect.height),
+      };
+    }
+
+    canvas.addEventListener("mousemove", e => {
+      const p = local(e);
+      const dx = p.x - mouse.x, dy = p.y - mouse.y;
+      mouse.x = p.x; mouse.y = p.y;
+      if (Math.hypot(dx, dy) > 6) addRipple(p.x, p.y, Math.min(1.8, Math.hypot(dx, dy) / 20));
+    });
+    canvas.addEventListener("click", e => {
+      const p = local(e);
+      addRipple(p.x, p.y, 2.6);
+    });
+    canvas.addEventListener("touchmove", e => {
+      const t = e.touches[0]; if (!t) return;
+      const p = local(t);
+      mouse.x = p.x; mouse.y = p.y;
+      addRipple(p.x, p.y, 1.3);
+    }, { passive: true });
+
+    function animate() {
+      const t = performance.now() * 0.001;
+      ctx.clearRect(0, 0, W, H);
+
+      // slice-based liquid warp — tez va silliq
+      const slice = 4;
+      for (let y = 0; y < H; y += slice) {
+        let offsetX = Math.sin(y * 0.028 + t * 1.6) * 5 + Math.cos(y * 0.01 - t * 0.7) * 2.5;
+        let offsetY = Math.sin(y * 0.02 + t) * 1.5;
+
+        for (const r of ripples) {
+          const dy = y - r.y;
+          const dist = Math.abs(dy);
+          if (dist < r.r + 40 && dist > r.r - 40) {
+            const fall = 1 - Math.abs(dist - r.r) / 40;
+            offsetX += Math.sin(r.r * 0.08) * fall * r.force * 18 * Math.sign(mouse.x - r.x || 1);
+            offsetY += fall * r.force * 3;
+          }
+        }
+
+        ctx.drawImage(
+          srcCanvas,
+          0, y, W, slice,
+          offsetX, y + offsetY, W, slice
+        );
+      }
+
+      // soft color wash
+      const wash = ctx.createLinearGradient(0, 0, W, H);
+      wash.addColorStop(0, "rgba(80,140,220,0.06)");
+      wash.addColorStop(1, "rgba(230,160,140,0.05)");
+      ctx.fillStyle = wash;
+      ctx.fillRect(0, 0, W, H);
+
+      // ripple rings
+      for (let i = ripples.length - 1; i >= 0; i--) {
+        const r = ripples[i];
+        r.r += 3.5 + r.force * 1.5;
+        r.alpha *= 0.965;
+        r.force *= 0.985;
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, r.r, 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(160,210,255,${r.alpha * 0.55})`;
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(r.x, r.y, Math.max(0, r.r - 14), 0, Math.PI * 2);
+        ctx.strokeStyle = `rgba(255,255,255,${r.alpha * 0.2})`;
+        ctx.stroke();
+        if (r.r > r.max || r.alpha < 0.03) ripples.splice(i, 1);
+      }
+
+      // mouse caustic
+      const g = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 120);
+      g.addColorStop(0, "rgba(190,230,255,0.16)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      requestAnimationFrame(animate);
+    }
+
+    img.onload = () => { fit(); loader.classList.add("hide"); animate(); };
+    img.onerror = () => { loader.textContent = "rasm.jpg topilmadi"; };
+    window.addEventListener("resize", () => { if (img.complete) fit(); });
+  </script>
+</body>
+</html>

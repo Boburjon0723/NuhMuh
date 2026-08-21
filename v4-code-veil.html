@@ -1,0 +1,141 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>04 — Code Veil</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      min-height: 100vh; background: #030605; overflow: hidden;
+      font-family: "Consolas", "Courier New", monospace; color: #c8ffd8;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud { position: fixed; left: 24px; bottom: 22px; z-index: 2; }
+    .hud a { color: #5dff9a; text-decoration: none; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+    .hud p { margin-top: 8px; font-size: 13px; color: #5a7a66; font-family: system-ui, sans-serif; }
+    #loader {
+      position: fixed; inset: 0; display: grid; place-items: center; background: #030605;
+      z-index: 5; letter-spacing: .2em; text-transform: uppercase; font-size: 12px; color: #5dff9a;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Kod pardasi yig‘ilmoqda...</div>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <a href="index.html">← Galereya</a>
+    <p>Uzoqdan — portret · Yaqindan — oqayotgan kod · Sichqoncha — ochish/yopish</p>
+  </div>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const loader = document.getElementById("loader");
+    const img = new Image();
+    img.src = "rasm.jpg";
+
+    const glyphs = "01アイウエオカキクケコサシスセソ<>{};=/$*#@アカサタナハマヤラワ".split("");
+    let W, H, cells = [], mouse = { x: -999, y: -999 }, cols, rows, cell = 10;
+    let ox, oy, pw, ph;
+
+    function resize() {
+      W = canvas.width = innerWidth;
+      H = canvas.height = innerHeight;
+    }
+    resize();
+    addEventListener("resize", () => { resize(); if (img.complete) build(); });
+
+    addEventListener("mousemove", e => { mouse.x = e.clientX; mouse.y = e.clientY; });
+    addEventListener("mouseleave", () => { mouse.x = -999; mouse.y = -999; });
+    addEventListener("touchmove", e => {
+      const t = e.touches[0]; if (!t) return;
+      mouse.x = t.clientX; mouse.y = t.clientY;
+    }, { passive: true });
+
+    function build() {
+      cells = [];
+      const maxW = Math.min(560, W * 0.7);
+      const maxH = Math.min(760, H * 0.86);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      pw = Math.round(img.width * s);
+      ph = Math.round(img.height * s);
+      ox = (W - pw) / 2;
+      oy = (H - ph) / 2;
+
+      const off = document.createElement("canvas");
+      off.width = pw; off.height = ph;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0, pw, ph);
+      const data = octx.getImageData(0, 0, pw, ph).data;
+
+      cell = pw > 480 ? 9 : 8;
+      cols = Math.ceil(pw / cell);
+      rows = Math.ceil(ph / cell);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const px = Math.min(pw - 1, x * cell + (cell >> 1));
+          const py = Math.min(ph - 1, y * cell + (cell >> 1));
+          const i = (py * pw + px) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+          if (a < 120) continue;
+          if (r > 220 && g > 220 && b > 220) continue;
+          const bri = (r + g + b) / 3;
+          cells.push({
+            x: ox + x * cell,
+            y: oy + y * cell,
+            r, g, b, bri,
+            ch: glyphs[(x * 13 + y * 7) % glyphs.length],
+            phase: Math.random() * Math.PI * 2,
+            speed: 0.5 + Math.random() * 1.5,
+          });
+        }
+      }
+    }
+
+    img.onload = () => { build(); loader.classList.add("hide"); animate(); };
+    img.onerror = () => { loader.textContent = "rasm.jpg topilmadi"; };
+
+    function animate() {
+      ctx.fillStyle = "rgba(3,6,5,0.22)";
+      ctx.fillRect(0, 0, W, H);
+      const t = performance.now() * 0.001;
+      ctx.font = `${cell}px Consolas, monospace`;
+      ctx.textBaseline = "top";
+
+      for (const c of cells) {
+        const dx = c.x - mouse.x;
+        const dy = c.y - mouse.y;
+        const dist = Math.hypot(dx, dy);
+        const reveal = Math.max(0, 1 - dist / 160);
+
+        // mouse yaqinida haqiqiy rasm ranglari, uzoqda — kod
+        if (reveal > 0.35) {
+          ctx.fillStyle = `rgba(${c.r},${c.g},${c.b},${0.55 + reveal * 0.45})`;
+          ctx.fillRect(c.x, c.y, cell - 1, cell - 1);
+        } else {
+          // subtle rain flicker
+          if ((t * c.speed + c.phase) % 1 < 0.08) {
+            c.ch = glyphs[(Math.random() * glyphs.length) | 0];
+          }
+          const green = 120 + (c.bri / 255) * 135;
+          const alpha = 0.25 + (c.bri / 255) * 0.75;
+          ctx.fillStyle = `rgba(80,${green},120,${alpha})`;
+          // warm tint from original skin tones mixed in
+          if (c.r > c.b + 20) {
+            ctx.fillStyle = `rgba(${Math.min(255, c.r)},${Math.floor(green * 0.7)},${Math.floor(c.b * 0.6)},${alpha})`;
+          }
+          ctx.fillText(c.ch, c.x, c.y);
+        }
+      }
+
+      // soft scanline
+      ctx.fillStyle = "rgba(0,0,0,0.08)";
+      for (let y = 0; y < H; y += 4) ctx.fillRect(0, y, W, 1);
+
+      requestAnimationFrame(animate);
+    }
+  </script>
+</body>
+</html>

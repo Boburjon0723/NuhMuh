@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>03 — Living Gaze</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500&family=Outfit:wght@300;400&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      background:
+        radial-gradient(1000px 600px at 50% 0%, #2a1f28 0%, transparent 55%),
+        #0c0b10;
+      display: grid; place-items: center;
+      overflow: hidden;
+      font-family: Outfit, sans-serif;
+      color: #f0ebe4;
+    }
+    .scene {
+      perspective: 1200px;
+      width: min(92vw, 520px);
+    }
+    .card {
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.12s ease-out;
+      border-radius: 6px;
+      overflow: hidden;
+      box-shadow:
+        0 40px 100px rgba(0,0,0,.55),
+        0 0 0 1px rgba(255,255,255,.07);
+      will-change: transform;
+    }
+    .card img {
+      display: block;
+      width: 100%;
+      height: auto;
+      transform: translateZ(0);
+      filter: saturate(1.05) contrast(1.04);
+    }
+    .shine {
+      position: absolute; inset: 0; pointer-events: none;
+      background: radial-gradient(circle at var(--mx,50%) var(--my,40%), rgba(255,255,255,.28), transparent 35%);
+      mix-blend-mode: soft-light;
+      opacity: 0.85;
+    }
+    .glow-edge {
+      position: absolute; inset: 0; pointer-events: none;
+      box-shadow: inset 0 0 80px rgba(232,180,160,0.12);
+    }
+    .iris {
+      position: absolute;
+      width: 7%;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      background: radial-gradient(circle at 35% 35%, #5a4034, #1a100c 70%);
+      box-shadow: 0 0 8px rgba(0,0,0,.35);
+      pointer-events: none;
+      transform: translate(-50%, -50%);
+      opacity: 0.55;
+      mix-blend-mode: multiply;
+    }
+    .iris::after {
+      content: "";
+      position: absolute;
+      width: 28%; height: 28%;
+      border-radius: 50%;
+      background: #fff;
+      top: 22%; left: 28%;
+      opacity: 0.75;
+    }
+    .breath {
+      position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(180deg, transparent 60%, rgba(10,8,12,.18));
+      animation: breath 4.5s ease-in-out infinite;
+    }
+    @keyframes breath {
+      0%,100% { opacity: .35; }
+      50% { opacity: .7; }
+    }
+    .hud { position: fixed; left: 24px; bottom: 22px; }
+    .hud a { color: #e8b4a0; text-decoration: none; font-size: 12px; letter-spacing: .14em; text-transform: uppercase; }
+    .hud p { margin-top: 8px; font-size: 13px; color: #8f8880; font-weight: 300; }
+    .title {
+      text-align: center; margin-bottom: 22px;
+      font-family: "Cormorant Garamond", serif;
+      font-size: 28px; letter-spacing: 0.04em;
+    }
+    .title span { display: block; font-family: Outfit, sans-serif; font-size: 12px; color: #8f8880; letter-spacing: .18em; text-transform: uppercase; margin-top: 6px; }
+  </style>
+</head>
+<body>
+  <div>
+    <div class="title">Living Gaze<span>Nigoh sizni kuzatadi</span></div>
+    <div class="scene">
+      <div class="card" id="card">
+        <img src="rasm.jpg" alt="portrait" id="photo" />
+        <div class="shine" id="shine"></div>
+        <div class="glow-edge"></div>
+        <div class="breath"></div>
+        <div class="iris" id="eyeL"></div>
+        <div class="iris" id="eyeR"></div>
+      </div>
+    </div>
+  </div>
+  <div class="hud">
+    <a href="index.html">← Galereya</a>
+    <p>Sichqonchani aylantiring — 3D burilish va nigoh kuzatuvi</p>
+  </div>
+  <script>
+    const card = document.getElementById("card");
+    const shine = document.getElementById("shine");
+    const eyeL = document.getElementById("eyeL");
+    const eyeR = document.getElementById("eyeR");
+    const photo = document.getElementById("photo");
+
+    // Taxminiy ko‘z nuqtalari (portret markaziga mos)
+    // Foydalanuvchi rasmiga qarab biroz sozlanadi
+    let eyeBase = { lx: 0.42, ly: 0.395, rx: 0.58, ry: 0.395 };
+
+    function placeEyes(ox = 0, oy = 0) {
+      const max = 1.6; // % drift
+      eyeL.style.left = ((eyeBase.lx + ox * 0.012) * 100) + "%";
+      eyeL.style.top = ((eyeBase.ly + oy * 0.01) * 100) + "%";
+      eyeR.style.left = ((eyeBase.rx + ox * 0.012) * 100) + "%";
+      eyeR.style.top = ((eyeBase.ry + oy * 0.01) * 100) + "%";
+    }
+    placeEyes();
+
+    // Auto-tune eye positions by finding dark eye-like spots in upper face
+    photo.onload = () => {
+      try {
+        const c = document.createElement("canvas");
+        const w = 120, h = 160;
+        c.width = w; c.height = h;
+        const ctx = c.getContext("2d");
+        ctx.drawImage(photo, 0, 0, w, h);
+        const data = ctx.getImageData(0, 0, w, h).data;
+        const candidates = [];
+        for (let y = Math.floor(h * 0.28); y < h * 0.48; y++) {
+          for (let x = Math.floor(w * 0.25); x < w * 0.75; x++) {
+            const i = (y * w + x) * 4;
+            const bri = (data[i] + data[i + 1] + data[i + 2]) / 3;
+            if (bri < 70) candidates.push({ x: x / w, y: y / h, bri });
+          }
+        }
+        candidates.sort((a, b) => a.bri - b.bri);
+        if (candidates.length > 20) {
+          const left = candidates.filter(p => p.x < 0.5).slice(0, 12);
+          const right = candidates.filter(p => p.x >= 0.5).slice(0, 12);
+          if (left.length && right.length) {
+            const avg = arr => ({
+              x: arr.reduce((s, p) => s + p.x, 0) / arr.length,
+              y: arr.reduce((s, p) => s + p.y, 0) / arr.length,
+            });
+            const L = avg(left), R = avg(right);
+            eyeBase = { lx: L.x, ly: L.y, rx: R.x, ry: R.y };
+            placeEyes();
+          }
+        }
+      } catch (_) {}
+    };
+
+    let tx = 0, ty = 0, cx = 0, cy = 0;
+
+    window.addEventListener("mousemove", e => {
+      const nx = (e.clientX / window.innerWidth) * 2 - 1;
+      const ny = (e.clientY / window.innerHeight) * 2 - 1;
+      tx = nx; ty = ny;
+      shine.style.setProperty("--mx", `${(nx * 0.5 + 0.5) * 100}%`);
+      shine.style.setProperty("--my", `${(ny * 0.5 + 0.5) * 100}%`);
+    });
+
+    window.addEventListener("touchmove", e => {
+      const t = e.touches[0]; if (!t) return;
+      tx = (t.clientX / window.innerWidth) * 2 - 1;
+      ty = (t.clientY / window.innerHeight) * 2 - 1;
+    }, { passive: true });
+
+    function loop() {
+      cx += (tx - cx) * 0.08;
+      cy += (ty - cy) * 0.08;
+      const rotY = cx * 14;
+      const rotX = -cy * 10;
+      card.style.transform = `rotateX(${rotX}deg) rotateY(${rotY}deg) translateZ(20px)`;
+      placeEyes(cx, cy);
+      requestAnimationFrame(loop);
+    }
+    loop();
+  </script>
+</body>
+</html>

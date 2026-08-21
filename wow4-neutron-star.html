@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>Neutron Star → Portrait</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #000;
+      overflow: hidden;
+      touch-action: none;
+      font-family: system-ui, sans-serif;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed;
+      left: max(16px, env(safe-area-inset-left));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 3;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      opacity: 0.45;
+    }
+    .hud a { color: #9ec8ff; text-decoration: none; }
+    #loader {
+      position: fixed; inset: 0;
+      display: grid; place-items: center;
+      background: #000; z-index: 10;
+      letter-spacing: 0.2em;
+      text-transform: uppercase;
+      font-size: 11px;
+      color: #9ec8ff;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .6s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Koinot ochilmoqda...</div>
+  <canvas id="c"></canvas>
+  <div class="hud"><a href="index.html">← Orqaga</a></div>
+
+  <script src="photo.js"></script>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { alpha: false, desynchronized: true });
+    const loader = document.getElementById("loader");
+
+    let W = 0, H = 0, dpr = 1;
+    let particles = [];
+    let sparks = [];
+    let mode = "star";
+    let modeT = 0;
+    let flash = 0;
+    let shake = 0;
+    let cosmosAlpha = 1;
+    let photoAlpha = 0;
+    let portrait = null;
+    let cosmosImg = null;
+    let cosmosReady = false;
+    let cosmosLayer = null;
+    let cosmosLayerW = 0;
+    let cosmosLayerH = 0;
+
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+    const easeInOut = (t) => {
+      t = clamp(t, 0, 1);
+      return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
+    };
+    const easeOut = (t) => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+
+    const BLAST = [
+      [255, 70, 120], [255, 150, 40], [255, 230, 90],
+      [70, 255, 180], [70, 190, 255], [160, 100, 255],
+      [255, 90, 255], [255, 255, 230],
+    ];
+
+    const isMobile = () => Math.min(window.innerWidth, window.innerHeight) < 700;
+
+    function resize() {
+      // Pastroq dpr = silliqroq FPS
+      dpr = Math.min(window.devicePixelRatio || 1, isMobile() ? 1.25 : 1.5);
+      W = Math.floor(window.innerWidth * dpr);
+      H = Math.floor(window.innerHeight * dpr);
+      canvas.width = W;
+      canvas.height = H;
+      canvas.style.width = window.innerWidth + "px";
+      canvas.style.height = window.innerHeight + "px";
+      cosmosLayer = null;
+      if (img.complete && img.naturalWidth) buildScene(false);
+    }
+
+    function bakeCosmos(t) {
+      if (!cosmosReady || !cosmosImg) return null;
+      if (!cosmosLayer || cosmosLayerW !== W || cosmosLayerH !== H) {
+        cosmosLayer = document.createElement("canvas");
+        cosmosLayerW = W;
+        cosmosLayerH = H;
+        cosmosLayer.width = W;
+        cosmosLayer.height = H;
+      }
+      const c = cosmosLayer.getContext("2d");
+      c.fillStyle = "#000";
+      c.fillRect(0, 0, W, H);
+      const iw = cosmosImg.naturalWidth;
+      const ih = cosmosImg.naturalHeight;
+      const scale = Math.max(W / iw, H / ih) * 1.1;
+      const dw = iw * scale;
+      const dh = ih * scale;
+      const panX = Math.sin(t * 0.05) * (dw - W) * 0.12;
+      const panY = Math.cos(t * 0.04) * (dh - H) * 0.1;
+      c.drawImage(cosmosImg, (W - dw) / 2 + panX, (H - dh) / 2 + panY, dw, dh);
+      const veil = c.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.1, W / 2, H / 2, Math.min(W, H) * 0.8);
+      veil.addColorStop(0, "rgba(0,0,0,0.3)");
+      veil.addColorStop(0.6, "rgba(0,0,0,0.1)");
+      veil.addColorStop(1, "rgba(0,0,0,0.4)");
+      c.fillStyle = veil;
+      c.fillRect(0, 0, W, H);
+      return cosmosLayer;
+    }
+
+    // Har 3 kadrda bir bake — silliq pan, lekin arzon
+    let cosmosBakeT = -999;
+    let cosmosCache = null;
+    function getCosmos(t) {
+      if (!cosmosReady) return null;
+      if (!cosmosCache || t - cosmosBakeT > 0.05) {
+        cosmosCache = bakeCosmos(t);
+        cosmosBakeT = t;
+      }
+      return cosmosCache;
+    }
+
+    class P {
+      constructor(tx, ty, r, g, b) {
+        this.tx = tx; this.ty = ty;
+        this.or = r; this.og = g; this.ob = b;
+        this.r = 200; this.g = 230; this.b = 255;
+        this.x = W / 2; this.y = H / 2;
+        this.vx = 0; this.vy = 0;
+        this.size = 1.8 + Math.random() * 1.4;
+        this.seed = Math.random() * Math.PI * 2;
+        this.delay = 0;
+        this.orbit = Math.random() * Math.PI * 2;
+        this.alpha = 1;
+        this.farX = 0; this.farY = 0;
+        this.ease = 5.5 + Math.random() * 2.5; // spring tezligi
+      }
+    }
+
+    class Spark {
+      constructor(x, y) {
+        const c = BLAST[(Math.random() * BLAST.length) | 0];
+        const ang = Math.random() * Math.PI * 2;
+        const sp = (5 + Math.random() * 18) * dpr;
+        this.x = x; this.y = y;
+        this.px = x; this.py = y;
+        this.vx = Math.cos(ang) * sp;
+        this.vy = Math.sin(ang) * sp;
+        this.life = 1;
+        this.decay = 0.018 + Math.random() * 0.02;
+        this.size = (1.2 + Math.random() * 2.2) * dpr;
+        this.r = c[0]; this.g = c[1]; this.b = c[2];
+      }
+    }
+
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+    const sources = [
+      typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null,
+      "rasm.jpg",
+      "photo_2026-08-21_20-48-30.jpg",
+    ].filter(Boolean);
+    let si = 0;
+    img.onerror = () => {
+      if (si < sources.length) img.src = sources[si++];
+      else loader.textContent = "Rasm topilmadi";
+    };
+
+    function buildScene(reset = true) {
+      particles = [];
+      const maxW = Math.min(W * 0.86, 500 * dpr);
+      const maxH = Math.min(H * 0.8, 680 * dpr);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      const pw = Math.max(1, Math.round(img.width * s));
+      const ph = Math.max(1, Math.round(img.height * s));
+      const ox = (W - pw) / 2;
+      const oy = (H - ph) / 2;
+
+      const pc = document.createElement("canvas");
+      pc.width = pw;
+      pc.height = ph;
+      const pctx = pc.getContext("2d");
+      pctx.drawImage(img, 0, 0, pw, ph);
+      portrait = { canvas: pc, x: ox, y: oy, w: pw, h: ph };
+
+      const { data } = pctx.getImageData(0, 0, pw, ph);
+      // Kamroq nuqta = silliq animatsiya (asosiy sabab shu edi)
+      const gap = isMobile() ? 4 : 3;
+      const maxParts = isMobile() ? 2800 : 4500;
+      let count = 0;
+
+      for (let y = 0; y < ph && count < maxParts; y += gap) {
+        for (let x = 0; x < pw && count < maxParts; x += gap) {
+          const i = (y * pw + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+          if (a < 120) continue;
+          particles.push(new P(ox + x, oy + y, r, g, b));
+          count++;
+        }
+      }
+      if (reset) setMode("star");
+    }
+
+    function setMode(m) {
+      mode = m;
+      modeT = 0;
+
+      if (m === "star") {
+        cosmosAlpha = 1;
+        photoAlpha = 0;
+        sparks = [];
+        for (const p of particles) {
+          p.orbit = Math.random() * Math.PI * 2;
+          p.vx = 0; p.vy = 0;
+          p.x = W / 2; p.y = H / 2;
+          p.alpha = 1;
+        }
+      }
+
+      if (m === "explode") {
+        photoAlpha = 0;
+        flash = 1;
+        shake = 10 * dpr;
+        sparks = [];
+        for (let i = 0; i < (isMobile() ? 60 : 100); i++) {
+          sparks.push(new Spark(W / 2, H / 2));
+        }
+        for (const p of particles) {
+          const ang = p.seed * 1.7 + Math.random() * 0.4;
+          // Turli tezlik — lekin yumshoq diapazon
+          const speed = (4 + Math.random() * 12) * dpr;
+          p.vx = Math.cos(ang) * speed;
+          p.vy = Math.sin(ang) * speed;
+          const c = BLAST[(Math.random() * BLAST.length) | 0];
+          p.r = c[0]; p.g = c[1]; p.b = c[2];
+          p.alpha = 1;
+        }
+      }
+
+      if (m === "dark") {
+        cosmosAlpha = 0;
+        photoAlpha = 0;
+        sparks = [];
+        flash = 0;
+        shake = 0;
+        for (const p of particles) {
+          p.farX = p.x;
+          p.farY = p.y;
+          p.alpha = 0;
+          p.vx = 0;
+          p.vy = 0;
+        }
+      }
+
+      if (m === "return") {
+        cosmosAlpha = 0;
+        photoAlpha = 0;
+        for (const p of particles) {
+          p.x = p.farX;
+          p.y = p.farY;
+          // Boshlang‘ich tezlik — rasm tomonga silliq
+          p.vx = (p.tx - p.farX) * 0.35;
+          p.vy = (p.ty - p.farY) * 0.35;
+          p.alpha = 0;
+          const dist = Math.hypot(p.farX - W / 2, p.farY - H / 2);
+          p.delay = (dist / (Math.min(W, H) + 1)) * 0.55 + Math.random() * 0.15;
+        }
+      }
+
+      if (m === "hold") {
+        photoAlpha = 1;
+        cosmosAlpha = 1;
+        for (const p of particles) {
+          p.x = p.tx; p.y = p.ty;
+          p.r = p.or; p.g = p.og; p.b = p.ob;
+          p.alpha = 0;
+        }
+      }
+    }
+
+    function drawNeutron(t, charge) {
+      const cx = W / 2, cy = H / 2;
+      const breathe = 0.88 + Math.sin(t * 2.4) * 0.07;
+      const R = Math.min(W, H) * (0.13 + charge * 0.09) * breathe;
+
+      ctx.globalCompositeOperation = "lighter";
+      const aura = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 2.2);
+      aura.addColorStop(0, `rgba(200,230,255,${0.55 + charge * 0.25})`);
+      aura.addColorStop(0.3, `rgba(100,160,255,${0.2 + charge * 0.15})`);
+      aura.addColorStop(0.65, `rgba(160,80,255,${0.08 + charge * 0.1})`);
+      aura.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = aura;
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t * 0.45);
+      for (let i = 0; i < 8; i++) {
+        ctx.rotate(Math.PI / 4);
+        const hue = (i * 45 + t * 40) % 360;
+        const beam = ctx.createLinearGradient(0, 0, R * (1.4 + charge), 0);
+        beam.addColorStop(0, `hsla(${hue},100%,80%,${0.4 + charge * 0.35})`);
+        beam.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = beam;
+        ctx.fillRect(0, -dpr, R * (1.4 + charge), 2 * dpr);
+      }
+      ctx.restore();
+
+      const core = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * 0.65);
+      core.addColorStop(0, "#fff");
+      core.addColorStop(0.2, `hsla(${200 + charge * 50},100%,85%,1)`);
+      core.addColorStop(0.5, `hsla(${270},100%,55%,0.55)`);
+      core.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = core;
+      ctx.fillRect(cx - R, cy - R, R * 2, R * 2);
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    function update(dt) {
+      // dt ni barqarorlashtirish — FPS past bo‘lsa ham “sakramasın”
+      dt = clamp(dt, 0.001, 0.032);
+      modeT += dt;
+      const t = performance.now() * 0.001;
+
+      if (flash > 0) flash = Math.max(0, flash - dt * 1.8);
+      if (shake > 0) shake = Math.max(0, shake - dt * 22 * dpr);
+
+      for (let i = sparks.length - 1; i >= 0; i--) {
+        const s = sparks[i];
+        s.px = s.x; s.py = s.y;
+        s.x += s.vx * (dt * 60);
+        s.y += s.vy * (dt * 60);
+        s.vx *= Math.pow(0.96, dt * 60);
+        s.vy *= Math.pow(0.96, dt * 60);
+        s.life -= s.decay * (dt * 60);
+        if (s.life <= 0) sparks.splice(i, 1);
+      }
+
+      if (mode === "star") {
+        cosmosAlpha = 1;
+        photoAlpha = 0;
+        const charge = easeInOut(modeT / 4);
+        const follow = 1 - Math.pow(0.0008, dt); // FPS mustaqil silliq follow
+        for (const p of particles) {
+          p.orbit += (0.7 + charge * 1.6) * dt;
+          const rad = (5 + Math.sin(t * 2 + p.seed) * 2.5 + charge * 16) * dpr;
+          const tx = W / 2 + Math.cos(p.orbit) * rad;
+          const ty = H / 2 + Math.sin(p.orbit * 1.05) * rad * 0.72;
+          p.x = lerp(p.x, tx, follow);
+          p.y = lerp(p.y, ty, follow);
+          const c = BLAST[(Math.floor(p.seed * 4 + t) % BLAST.length)];
+          p.r = lerp(p.r, lerp(210, c[0], charge), follow);
+          p.g = lerp(p.g, lerp(230, c[1], charge), follow);
+          p.b = lerp(p.b, lerp(255, c[2], charge), follow);
+          p.alpha = 1;
+        }
+        if (modeT > 3.4) shake = (modeT - 3.4) * 8 * dpr;
+        if (modeT >= 4) setMode("explode");
+        return;
+      }
+
+      if (mode === "explode") {
+        const fade = easeInOut(clamp(modeT / 2.8, 0, 1));
+        cosmosAlpha = 1 - fade;
+        // Drag — silliq sekinlashish (tezlanish emas!)
+        const drag = Math.pow(0.985, dt * 60);
+        let visible = 0;
+        for (const p of particles) {
+          p.x += p.vx * (dt * 60);
+          p.y += p.vy * (dt * 60);
+          p.vx *= drag;
+          p.vy *= drag;
+          const dist = Math.hypot(p.x - W / 2, p.y - H / 2);
+          const distFade = clamp(dist / (Math.min(W, H) * 0.6), 0, 1);
+          // Alpha ham silliq
+          const targetA = Math.max(0, 1 - Math.max(fade, distFade * 0.9));
+          p.alpha = lerp(p.alpha, targetA, 1 - Math.pow(0.01, dt));
+          if (p.alpha > 0.03) visible++;
+        }
+        for (const s of sparks) s.decay = Math.max(s.decay, 0.03);
+
+        if (modeT > 2.4 && (visible / particles.length < 0.05 || modeT > 3.4)) {
+          setMode("dark");
+        }
+        return;
+      }
+
+      if (mode === "dark") {
+        cosmosAlpha = 0;
+        photoAlpha = 0;
+        if (modeT >= 2) setMode("return");
+        return;
+      }
+
+      if (mode === "return") {
+        cosmosAlpha = easeOut(clamp(modeT / 1.6, 0, 1));
+        let settled = 0;
+
+        for (const p of particles) {
+          const local = modeT - p.delay;
+          if (local < 0) {
+            p.alpha = lerp(p.alpha, 0, 0.2);
+            continue;
+          }
+
+          // Spring fizikasi — FPS dan mustaqil, silliq
+          const damp = Math.pow(0.08, dt);
+          p.vx += (p.tx - p.x) * p.ease * dt;
+          p.vy += (p.ty - p.y) * p.ease * dt;
+          p.vx *= damp;
+          p.vy *= damp;
+          p.x += p.vx * dt * 60 * 0.35;
+          p.y += p.vy * dt * 60 * 0.35;
+
+          const dist = Math.hypot(p.tx - p.x, p.ty - p.y);
+          p.alpha = lerp(p.alpha, 1, 1 - Math.pow(0.05, dt));
+          p.r = lerp(p.r, p.or, 1 - Math.pow(0.08, dt));
+          p.g = lerp(p.g, p.og, 1 - Math.pow(0.08, dt));
+          p.b = lerp(p.b, p.ob, 1 - Math.pow(0.08, dt));
+
+          if (dist < 2.5 * dpr && Math.hypot(p.vx, p.vy) < 8) settled++;
+        }
+
+        const form = settled / Math.max(1, particles.length);
+        if (modeT > 2.2) {
+          photoAlpha = easeOut((modeT - 2.2) / 1.4) * clamp(form * 1.2, 0, 1);
+        }
+        if (modeT > 5.2 || (modeT > 3.2 && form > 0.88 && photoAlpha > 0.85)) {
+          photoAlpha = 1;
+          setMode("hold");
+        }
+        return;
+      }
+
+      if (mode === "hold") {
+        cosmosAlpha = 1;
+        photoAlpha = 1;
+        if (modeT > 5.5) setMode("star");
+      }
+    }
+
+    function draw() {
+      const t = performance.now() * 0.001;
+      // Random emas — silliq tebranish
+      const ox = Math.sin(t * 40) * shake * 0.35;
+      const oy = Math.cos(t * 37) * shake * 0.35;
+
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
+      if (mode === "dark") return;
+
+      ctx.save();
+      ctx.translate(ox, oy);
+
+      if (cosmosAlpha > 0.01) {
+        const layer = getCosmos(t);
+        if (layer) {
+          ctx.globalAlpha = cosmosAlpha;
+          ctx.drawImage(layer, 0, 0);
+          ctx.globalAlpha = 1;
+        }
+      }
+
+      if (mode === "star") drawNeutron(t, easeInOut(modeT / 4));
+
+      // Sparks (kam sonli)
+      if (sparks.length) {
+        ctx.globalCompositeOperation = "lighter";
+        for (const s of sparks) {
+          ctx.strokeStyle = `rgba(${s.r},${s.g},${s.b},${s.life * 0.7})`;
+          ctx.lineWidth = s.size * 0.55;
+          ctx.beginPath();
+          ctx.moveTo(s.px, s.py);
+          ctx.lineTo(s.x, s.y);
+          ctx.stroke();
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      // Zarrachalar — trail yo‘q (shu ham qotirardi)
+      if (mode !== "hold" && photoAlpha < 0.97) {
+        ctx.globalCompositeOperation = mode === "explode" ? "lighter" : "source-over";
+        for (let i = 0; i < particles.length; i++) {
+          const p = particles[i];
+          const a = p.alpha * (1 - photoAlpha * 0.9);
+          if (a < 0.03) continue;
+          ctx.fillStyle = `rgba(${p.r | 0},${p.g | 0},${p.b | 0},${a})`;
+          const sz = p.size * (mode === "star" ? 0.75 : 1) * dpr * 0.85;
+          ctx.fillRect(p.x, p.y, sz, sz);
+        }
+        ctx.globalCompositeOperation = "source-over";
+      }
+
+      if (portrait && photoAlpha > 0.01) {
+        ctx.globalAlpha = photoAlpha;
+        ctx.drawImage(portrait.canvas, portrait.x, portrait.y);
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+
+      if (flash > 0.01 && mode === "explode") {
+        const f = Math.min(1, flash) * Math.max(0, 1 - modeT * 0.65);
+        if (f > 0.02) {
+          const fg = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.min(W, H) * 0.65);
+          fg.addColorStop(0, `rgba(255,255,255,${f * 0.8})`);
+          fg.addColorStop(0.45, `rgba(255,160,220,${f * 0.25})`);
+          fg.addColorStop(1, "rgba(0,0,0,0)");
+          ctx.fillStyle = fg;
+          ctx.fillRect(0, 0, W, H);
+        }
+      }
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = (now - last) / 1000;
+      last = now;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    window.addEventListener("resize", resize);
+    resize();
+
+    img.onload = () => {
+      buildScene(true);
+      loader.classList.add("hide");
+      requestAnimationFrame(loop);
+    };
+    img.src = sources[si++];
+
+    cosmosImg = new Image();
+    cosmosImg.onload = () => { cosmosReady = true; cosmosCache = null; };
+    cosmosImg.src = "cosmos.png";
+  </script>
+</body>
+</html>

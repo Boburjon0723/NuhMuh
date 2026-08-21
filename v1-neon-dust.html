@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>01 — Neon Dust</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      min-height: 100vh;
+      background: #050508;
+      overflow: hidden;
+      cursor: none;
+      font-family: system-ui, sans-serif;
+      color: #f2ebe3;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud {
+      position: fixed; left: 24px; bottom: 22px; z-index: 2;
+      pointer-events: none; opacity: 0.85;
+    }
+    .hud a { color: #e8b4a0; text-decoration: none; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; pointer-events: auto; }
+    .hud p { margin-top: 8px; font-size: 13px; color: #8f8880; }
+    #loader {
+      position: fixed; inset: 0; display: grid; place-items: center;
+      background: #050508; z-index: 5; letter-spacing: 0.22em;
+      text-transform: uppercase; font-size: 12px; color: #e8b4a0;
+    }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+    .cursor {
+      position: fixed; width: 18px; height: 18px; border: 1px solid rgba(232,180,160,.7);
+      border-radius: 50%; pointer-events: none; z-index: 9; transform: translate(-50%,-50%);
+      mix-blend-mode: difference;
+    }
+  </style>
+</head>
+<body>
+  <div id="loader">Neon dust yuklanmoqda...</div>
+  <div class="cursor" id="cursor"></div>
+  <canvas id="c"></canvas>
+  <div class="hud">
+    <a href="index.html">← Galereya</a>
+    <p>Harakat = tarqatish · Bosish = yulduz portlashi · Space = supernova</p>
+  </div>
+  <input type="file" id="filePick" accept="image/*" hidden />
+  <script src="photo.js"></script>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { willReadFrequently: true });
+    const loader = document.getElementById("loader");
+    const cursorEl = document.getElementById("cursor");
+    const filePick = document.getElementById("filePick");
+
+    let W, H, particles = [], mouse = { x: -9999, y: -9999, down: false }, burst = 0;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    const candidates = [
+      (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) || null,
+      "rasm.jpg",
+      "photo_2026-08-21_20-48-30.jpg",
+    ].filter(Boolean);
+
+    let candIndex = 0;
+    function tryNextImage() {
+      if (candIndex < candidates.length) {
+        img.src = candidates[candIndex++];
+        return;
+      }
+      loader.innerHTML = "Rasm topilmadi. Bosing va rasm tanlang...";
+      loader.style.cursor = "pointer";
+      loader.onclick = () => filePick.click();
+    }
+
+    filePick.addEventListener("change", () => {
+      const f = filePick.files && filePick.files[0];
+      if (!f) return;
+      img.src = URL.createObjectURL(f);
+      loader.textContent = "Neon dust yuklanmoqda...";
+      loader.onclick = null;
+      loader.style.cursor = "";
+    });
+
+    img.onerror = tryNextImage;
+    tryNextImage();
+
+    function resize() {
+      W = canvas.width = window.innerWidth;
+      H = canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", () => { resize(); if (particles.length) rebuild(); });
+    resize();
+
+    window.addEventListener("mousemove", e => {
+      mouse.x = e.clientX; mouse.y = e.clientY;
+      cursorEl.style.left = e.clientX + "px";
+      cursorEl.style.top = e.clientY + "px";
+    });
+    window.addEventListener("mousedown", () => mouse.down = true);
+    window.addEventListener("mouseup", () => mouse.down = false);
+    window.addEventListener("mouseleave", () => { mouse.x = -9999; mouse.y = -9999; });
+    window.addEventListener("touchmove", e => {
+      const t = e.touches[0]; if (!t) return;
+      mouse.x = t.clientX; mouse.y = t.clientY;
+    }, { passive: true });
+    window.addEventListener("touchstart", e => {
+      mouse.down = true;
+      const t = e.touches[0]; if (t) { mouse.x = t.clientX; mouse.y = t.clientY; }
+    }, { passive: true });
+    window.addEventListener("touchend", () => { mouse.down = false; mouse.x = -9999; mouse.y = -9999; });
+    window.addEventListener("keydown", e => { if (e.code === "Space") { e.preventDefault(); burst = 1; } });
+
+    class P {
+      constructor(x, y, r, g, b) {
+        this.ox = x; this.oy = y;
+        this.x = W / 2 + (Math.random() - 0.5) * W * 1.4;
+        this.y = H / 2 + (Math.random() - 0.5) * H * 1.4;
+        this.r = r; this.g = g; this.b = b;
+        this.vx = 0; this.vy = 0;
+        this.size = 1.4 + Math.random() * 1.6;
+        this.ease = 0.045 + Math.random() * 0.04;
+        this.glow = Math.random() > 0.92;
+      }
+      update() {
+        const dx = this.x - mouse.x;
+        const dy = this.y - mouse.y;
+        const d2 = dx * dx + dy * dy;
+        const rad = mouse.down ? 160 : 110;
+        if (d2 < rad * rad) {
+          const d = Math.sqrt(d2) || 1;
+          const f = ((rad - d) / rad) * (mouse.down ? 22 : 12);
+          this.vx += (dx / d) * f;
+          this.vy += (dy / d) * f;
+        }
+        if (burst > 0.02) {
+          const ax = this.x - W / 2, ay = this.y - H / 2;
+          const ad = Math.hypot(ax, ay) || 1;
+          this.vx += (ax / ad) * burst * 28;
+          this.vy += (ay / ad) * burst * 28;
+        }
+        this.vx *= 0.88; this.vy *= 0.88;
+        this.x += this.vx + (this.ox - this.x) * this.ease;
+        this.y += this.vy + (this.oy - this.y) * this.ease;
+      }
+      draw() {
+        if (this.glow) {
+          ctx.shadowBlur = 12;
+          ctx.shadowColor = `rgba(${this.r},${this.g},${this.b},0.9)`;
+        } else {
+          ctx.shadowBlur = 0;
+        }
+        ctx.fillStyle = `rgb(${this.r},${this.g},${this.b})`;
+        ctx.fillRect(this.x, this.y, this.size, this.size);
+      }
+    }
+
+    let off, ow, oh, ox, oy;
+    function rebuild() {
+      particles = [];
+      const maxW = Math.min(620, W * 0.72);
+      const maxH = Math.min(820, H * 0.86);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      ow = Math.round(img.width * s);
+      oh = Math.round(img.height * s);
+      ox = (W - ow) / 2;
+      oy = (H - oh) / 2;
+
+      off = document.createElement("canvas");
+      off.width = ow; off.height = oh;
+      const octx = off.getContext("2d");
+      octx.drawImage(img, 0, 0, ow, oh);
+      const data = octx.getImageData(0, 0, ow, oh).data;
+      const gap = ow > 480 ? 3 : 2;
+
+      for (let y = 0; y < oh; y += gap) {
+        for (let x = 0; x < ow; x += gap) {
+          const i = (y * ow + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2], a = data[i + 3];
+          if (a < 140) continue;
+          if (r > 215 && g > 215 && b > 215) continue;
+          if ((r + g + b) / 3 > 235) continue;
+          particles.push(new P(ox + x, oy + y, r, g, b));
+        }
+      }
+    }
+
+    img.onload = () => { rebuild(); loader.classList.add("hide"); animate(); };
+
+    function animate() {
+      ctx.fillStyle = "rgba(5,5,8,0.28)";
+      ctx.fillRect(0, 0, W, H);
+
+      // soft vignette light following mouse
+      if (mouse.x > 0) {
+        const g = ctx.createRadialGradient(mouse.x, mouse.y, 0, mouse.x, mouse.y, 220);
+        g.addColorStop(0, "rgba(232,180,160,0.07)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      }
+
+      ctx.globalCompositeOperation = "lighter";
+      for (const p of particles) { p.update(); p.draw(); }
+      ctx.globalCompositeOperation = "source-over";
+      ctx.shadowBlur = 0;
+
+      if (burst > 0) { burst *= 0.9; if (burst < 0.01) burst = 0; }
+      requestAnimationFrame(animate);
+    }
+  </script>
+</body>
+</html>
