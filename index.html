@@ -261,11 +261,11 @@
       if (f) handleFile(f);
     });
     cont.addEventListener("click", () => {
-      if (window.hasPortrait()) showGallery();
+      if ((typeof getPortrait === "function" && getPortrait()) || window.PORTRAIT_SRC) showGallery();
     });
     change.addEventListener("click", showGate);
 
-    if (window.hasPortrait()) showGallery();
+    if ((typeof hasPortrait === "function" && hasPortrait()) || window.PORTRAIT_SRC) showGallery();
     else showGate();
   </script>
 </body>

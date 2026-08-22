@@ -18,8 +18,8 @@
   <div id="loader">Prisma yig‘ilmoqda...</div>
   <canvas id="c"></canvas>
   <div class="hud"><a href="index.html">← Orqaga</a></div>
-  <script src="portrait-store.js"></script>
   <script src="photo.js"></script>
+  <script src="portrait-store.js"></script>
   <script>
     const canvas = document.getElementById("c");
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -138,7 +138,7 @@
       requestAnimationFrame(loop);
     }
 
-    const sources = [typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null, "rasm.jpg"].filter(Boolean);
+    const sources = [(typeof getPortrait === "function" && getPortrait()) || null, typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null, "rasm.jpg"].filter(Boolean);
     let i = 0;
     img.onerror = () => { if (i < sources.length) img.src = sources[i++]; };
     img.onload = () => { build(); loader.classList.add("hide"); requestAnimationFrame(loop); };

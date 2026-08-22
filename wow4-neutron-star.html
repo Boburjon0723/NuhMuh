@@ -64,8 +64,8 @@
   <input id="filePick" type="file" accept="image/*" />
   <button class="upload" id="uploadBtn" type="button">Rasm yuklash</button>
 
-  <script src="portrait-store.js"></script>
   <script src="photo.js"></script>
+  <script src="portrait-store.js"></script>
   <script>
     const canvas = document.getElementById("c");
     const ctx = canvas.getContext("2d", { alpha: false });
@@ -167,6 +167,7 @@
     const img = new Image();
     img.crossOrigin = "anonymous";
     const sources = [
+      (typeof getPortrait === "function" && getPortrait()) || null,
       typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null,
       "rasm.jpg",
       "photo_2026-08-21_20-48-30.jpg",

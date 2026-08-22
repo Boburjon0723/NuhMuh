@@ -28,8 +28,8 @@
     <a href="index.html">← Orqaga</a>
     <p>Sichqoncha — aylantirish · G‘ildirak — zoom · Bosib tortish — tarqalish</p>
   </div>
-  <script src="portrait-store.js"></script>
   <script src="photo.js"></script>
+  <script src="portrait-store.js"></script>
   <script type="importmap">
   {
     "imports": {
@@ -227,6 +227,7 @@
     const img = new Image();
     img.crossOrigin = "anonymous";
     const sources = [
+      (typeof getPortrait === "function" && getPortrait()) || null,
       typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null,
       "rasm.jpg",
       "photo_2026-08-21_20-48-30.jpg",

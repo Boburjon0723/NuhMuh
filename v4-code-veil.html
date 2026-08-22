@@ -34,7 +34,7 @@
     const ctx = canvas.getContext("2d", { willReadFrequently: true });
     const loader = document.getElementById("loader");
     const img = new Image();
-    img.src = (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) || "rasm.jpg";
+    img.src = (typeof getPortrait === "function" && getPortrait()) || (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) || "rasm.jpg";
 
     const glyphs = "01アイウエオカキクケコサシスセソ<>{};=/$*#@アカサタナハマヤラワ".split("");
     let W, H, cells = [], mouse = { x: -999, y: -999 }, cols, rows, cell = 10;

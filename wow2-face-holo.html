@@ -84,7 +84,10 @@
 
   <script src="portrait-store.js"></script>
   <script>
-    if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) {
+    const uploaded = (typeof getPortrait === "function" && getPortrait()) || "";
+    if (uploaded) {
+      document.getElementById("photo").src = uploaded;
+    } else if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) {
       document.getElementById("photo").src = PORTRAIT_SRC;
     }
   </script>

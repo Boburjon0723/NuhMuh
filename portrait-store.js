@@ -1,17 +1,35 @@
 (function () {
   var KEY = "USER_PORTRAIT";
-  try {
-    var saved = sessionStorage.getItem(KEY);
+
+  function readStored() {
+    try {
+      return localStorage.getItem(KEY) || sessionStorage.getItem(KEY) || "";
+    } catch (e) {
+      return "";
+    }
+  }
+
+  function applyStored() {
+    var saved = readStored();
     if (saved) window.PORTRAIT_SRC = saved;
-  } catch (e) {}
+    return saved;
+  }
+
+  applyStored();
+
+  window.getPortrait = function () {
+    return readStored() || window.PORTRAIT_SRC || "";
+  };
 
   window.savePortrait = function (dataUrl) {
-    try { sessionStorage.setItem(KEY, dataUrl); } catch (e) {}
     window.PORTRAIT_SRC = dataUrl;
+    try { localStorage.setItem(KEY, dataUrl); } catch (e1) {
+      try { sessionStorage.setItem(KEY, dataUrl); } catch (e2) {}
+    }
   };
 
   window.hasPortrait = function () {
-    try { return !!sessionStorage.getItem(KEY); } catch (e) { return !!window.PORTRAIT_SRC; }
+    return !!readStored();
   };
 
   window.compressPortraitFile = function (file) {
@@ -23,7 +41,7 @@
       var img = new Image();
       var url = URL.createObjectURL(file);
       img.onload = function () {
-        var max = 1100;
+        var max = 900;
         var w = img.naturalWidth;
         var h = img.naturalHeight;
         var s = Math.min(1, max / Math.max(w, h));
@@ -34,7 +52,8 @@
         c.height = h;
         c.getContext("2d").drawImage(img, 0, 0, w, h);
         URL.revokeObjectURL(url);
-        resolve(c.toDataURL("image/jpeg", 0.84));
+        var out = c.toDataURL("image/jpeg", 0.72);
+        resolve(out);
       };
       img.onerror = function () {
         URL.revokeObjectURL(url);
@@ -43,4 +62,6 @@
       img.src = url;
     });
   };
+
+  window.addEventListener("DOMContentLoaded", applyStored);
 })();

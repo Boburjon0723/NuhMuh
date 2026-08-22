@@ -115,7 +115,8 @@
     const eyeL = document.getElementById("eyeL");
     const eyeR = document.getElementById("eyeR");
     const photo = document.getElementById("photo");
-    if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) photo.src = PORTRAIT_SRC;
+    if (typeof getPortrait === "function" && getPortrait()) photo.src = getPortrait();
+    else if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) photo.src = PORTRAIT_SRC;
 
     // Taxminiy ko‘z nuqtalari (portret markaziga mos)
     // Foydalanuvchi rasmiga qarab biroz sozlanadi
