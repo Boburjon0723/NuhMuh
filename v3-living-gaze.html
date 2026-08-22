@@ -108,12 +108,14 @@
     <a href="index.html">← Galereya</a>
     <p>Sichqonchani aylantiring — 3D burilish va nigoh kuzatuvi</p>
   </div>
+  <script src="portrait-store.js"></script>
   <script>
     const card = document.getElementById("card");
     const shine = document.getElementById("shine");
     const eyeL = document.getElementById("eyeL");
     const eyeR = document.getElementById("eyeR");
     const photo = document.getElementById("photo");
+    if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) photo.src = PORTRAIT_SRC;
 
     // Taxminiy ko‘z nuqtalari (portret markaziga mos)
     // Foydalanuvchi rasmiga qarab biroz sozlanadi

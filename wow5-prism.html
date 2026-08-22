@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>04 — Prism Shatter</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #050508; overflow: hidden; font-family: system-ui, sans-serif; color: #eee; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud { position: fixed; left: 18px; bottom: 16px; z-index: 2; font-size: 12px; }
+    .hud a { color: #ffb4e0; text-decoration: none; letter-spacing: .14em; text-transform: uppercase; }
+    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: #050508; z-index: 10; letter-spacing: .2em; text-transform: uppercase; font-size: 11px; color: #ffb4e0; }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Prisma yig‘ilmoqda...</div>
+  <canvas id="c"></canvas>
+  <div class="hud"><a href="index.html">← Orqaga</a></div>
+  <script src="portrait-store.js"></script>
+  <script src="photo.js"></script>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const loader = document.getElementById("loader");
+    let W, H, tiles = [], mode = "hold", t0 = 0, photo = null;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    function resize() {
+      W = canvas.width = innerWidth;
+      H = canvas.height = innerHeight;
+    }
+    resize();
+
+    function build() {
+      tiles = [];
+      const maxW = Math.min(W * 0.86, 520);
+      const maxH = Math.min(H * 0.8, 720);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      const pw = Math.round(img.width * s);
+      const ph = Math.round(img.height * s);
+      const ox = (W - pw) / 2;
+      const oy = (H - ph) / 2;
+      const off = document.createElement("canvas");
+      off.width = pw; off.height = ph;
+      off.getContext("2d").drawImage(img, 0, 0, pw, ph);
+      photo = { c: off, x: ox, y: oy, w: pw, h: ph };
+      const size = 14;
+      for (let y = 0; y < ph; y += size) {
+        for (let x = 0; x < pw; x += size) {
+          const tw = Math.min(size, pw - x);
+          const th = Math.min(size, ph - y);
+          tiles.push({
+            sx: x, sy: y, tw, th,
+            ox: ox + x, oy: oy + y,
+            x: ox + x, y: oy + y,
+            rot: 0, vx: 0, vy: 0, vr: 0,
+            hue: (x + y) % 360,
+            delay: Math.random() * 0.6,
+          });
+        }
+      }
+      mode = "hold";
+      t0 = 0;
+    }
+
+    function explode() {
+      mode = "shatter";
+      t0 = 0;
+      for (const t of tiles) {
+        const ang = Math.random() * Math.PI * 2;
+        const sp = 4 + Math.random() * 14;
+        t.vx = Math.cos(ang) * sp;
+        t.vy = Math.sin(ang) * sp;
+        t.vr = (Math.random() - 0.5) * 0.25;
+      }
+    }
+
+    addEventListener("click", () => {
+      if (mode === "hold") explode();
+    });
+
+    function update(dt) {
+      t0 += dt;
+      if (mode === "hold" && t0 > 2.2) explode();
+      if (mode === "shatter") {
+        for (const t of tiles) {
+          t.x += t.vx; t.y += t.vy;
+          t.rot += t.vr;
+          t.vx *= 0.99; t.vy *= 0.99;
+        }
+        if (t0 > 2.4) { mode = "reform"; t0 = 0; }
+      }
+      if (mode === "reform") {
+        let ok = 0;
+        for (const t of tiles) {
+          const local = t0 - t.delay;
+          if (local < 0) continue;
+          t.x += (t.ox - t.x) * 0.08;
+          t.y += (t.oy - t.y) * 0.08;
+          t.rot *= 0.9;
+          if (Math.hypot(t.ox - t.x, t.oy - t.y) < 1.2) ok++;
+        }
+        if (t0 > 4.5 || ok / tiles.length > 0.92) { mode = "hold"; t0 = 0; }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = "#050508";
+      ctx.fillRect(0, 0, W, H);
+      if (!photo) return;
+      if (mode === "hold") {
+        ctx.drawImage(photo.c, photo.x, photo.y);
+        return;
+      }
+      for (const t of tiles) {
+        ctx.save();
+        ctx.translate(t.x + t.tw / 2, t.y + t.th / 2);
+        ctx.rotate(t.rot);
+        if (mode === "shatter") {
+          ctx.globalCompositeOperation = "lighter";
+          ctx.filter = "saturate(1.6) hue-rotate(" + ((t.hue + t0 * 80) % 360) + "deg)";
+        }
+        ctx.drawImage(photo.c, t.sx, t.sy, t.tw, t.th, -t.tw / 2, -t.th / 2, t.tw, t.th);
+        ctx.restore();
+        ctx.filter = "none";
+        ctx.globalCompositeOperation = "source-over";
+      }
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now;
+      update(dt); draw();
+      requestAnimationFrame(loop);
+    }
+
+    const sources = [typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null, "rasm.jpg"].filter(Boolean);
+    let i = 0;
+    img.onerror = () => { if (i < sources.length) img.src = sources[i++]; };
+    img.onload = () => { build(); loader.classList.add("hide"); requestAnimationFrame(loop); };
+    img.src = sources[i++];
+    addEventListener("resize", () => { resize(); if (img.complete) build(); });
+  </script>
+</body>
+</html>

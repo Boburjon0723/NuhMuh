@@ -82,6 +82,12 @@
     <p>Neon yuz to‘ri · Sichqoncha yaqinida chiziqlar yonadi · Bu — AI Face Mesh</p>
   </div>
 
+  <script src="portrait-store.js"></script>
+  <script>
+    if (typeof PORTRAIT_SRC !== "undefined" && PORTRAIT_SRC) {
+      document.getElementById("photo").src = PORTRAIT_SRC;
+    }
+  </script>
   <script type="module">
     import {
       FaceLandmarker,

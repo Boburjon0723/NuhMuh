@@ -1,0 +1,136 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>05 — Black Hole</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { background: #000; overflow: hidden; font-family: system-ui, sans-serif; }
+    canvas { display: block; width: 100vw; height: 100vh; }
+    .hud { position: fixed; left: 18px; bottom: 16px; z-index: 2; font-size: 12px; }
+    .hud a { color: #c9b6ff; text-decoration: none; letter-spacing: .14em; text-transform: uppercase; }
+    #loader { position: fixed; inset: 0; display: grid; place-items: center; background: #000; z-index: 10; letter-spacing: .2em; text-transform: uppercase; font-size: 11px; color: #c9b6ff; }
+    #loader.hide { opacity: 0; pointer-events: none; transition: .5s; }
+  </style>
+</head>
+<body>
+  <div id="loader">Qora tuynuk ochilmoqda...</div>
+  <canvas id="c"></canvas>
+  <div class="hud"><a href="index.html">← Orqaga</a></div>
+  <script src="portrait-store.js"></script>
+  <script src="photo.js"></script>
+  <script>
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d", { alpha: false });
+    const loader = document.getElementById("loader");
+    let W, H, parts = [], mode = "spin", t0 = 0, photo = null;
+    const img = new Image();
+    img.crossOrigin = "anonymous";
+
+    function resize() { W = canvas.width = innerWidth; H = canvas.height = innerHeight; }
+    resize();
+
+    class P {
+      constructor(x, y, r, g, b) {
+        this.ox = x; this.oy = y;
+        this.x = x; this.y = y;
+        this.or = r; this.og = g; this.ob = b;
+        this.r = r; this.g = g; this.b = b;
+        this.ang = Math.atan2(y - H / 2, x - W / 2);
+        this.rad = Math.hypot(x - W / 2, y - H / 2);
+        this.seed = Math.random() * 6.28;
+      }
+    }
+
+    function build() {
+      parts = [];
+      const maxW = Math.min(W * 0.86, 520);
+      const maxH = Math.min(H * 0.8, 720);
+      const s = Math.min(maxW / img.width, maxH / img.height);
+      const pw = Math.round(img.width * s);
+      const ph = Math.round(img.height * s);
+      const ox = (W - pw) / 2, oy = (H - ph) / 2;
+      const off = document.createElement("canvas");
+      off.width = pw; off.height = ph;
+      off.getContext("2d").drawImage(img, 0, 0, pw, ph);
+      photo = { c: off, x: ox, y: oy };
+      const data = off.getContext("2d").getImageData(0, 0, pw, ph).data;
+      const gap = 3;
+      for (let y = 0; y < ph; y += gap) {
+        for (let x = 0; x < pw; x += gap) {
+          const i = (y * pw + x) * 4;
+          if (data[i + 3] < 120) continue;
+          parts.push(new P(ox + x, oy + y, data[i], data[i + 1], data[i + 2]));
+        }
+      }
+      mode = "spin"; t0 = 0;
+    }
+
+    function update(dt) {
+      t0 += dt;
+      const cx = W / 2, cy = H / 2;
+      if (mode === "spin") {
+        const pull = Math.min(1, t0 / 3.2);
+        for (const p of parts) {
+          p.ang += (0.8 + pull * 2.2) * dt;
+          const rad = p.rad * (1 - pull * 0.92);
+          p.x = cx + Math.cos(p.ang) * rad;
+          p.y = cy + Math.sin(p.ang) * rad;
+          p.r = 180; p.g = 140; p.b = 255;
+        }
+        if (t0 > 3.4) { mode = "form"; t0 = 0; }
+      }
+      if (mode === "form") {
+        let ok = 0;
+        for (const p of parts) {
+          p.x += (p.ox - p.x) * 0.07;
+          p.y += (p.oy - p.y) * 0.07;
+          p.r += (p.or - p.r) * 0.08;
+          p.g += (p.og - p.g) * 0.08;
+          p.b += (p.ob - p.b) * 0.08;
+          if (Math.hypot(p.ox - p.x, p.oy - p.y) < 1.5) ok++;
+        }
+        if (t0 > 4.2 || ok / parts.length > 0.9) { mode = "hold"; t0 = 0; }
+      }
+      if (mode === "hold") {
+        if (t0 > 4.5) { mode = "spin"; t0 = 0; }
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = "#000";
+      ctx.fillRect(0, 0, W, H);
+      const g = ctx.createRadialGradient(W / 2, H / 2, 0, W / 2, H / 2, Math.min(W, H) * 0.45);
+      g.addColorStop(0, mode === "spin" ? "rgba(40,10,60,0.45)" : "rgba(0,0,0,0)");
+      g.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, W, H);
+
+      if (mode === "hold" && photo) {
+        ctx.drawImage(photo.c, photo.x, photo.y);
+        return;
+      }
+      ctx.globalCompositeOperation = mode === "spin" ? "lighter" : "source-over";
+      for (const p of parts) {
+        ctx.fillStyle = "rgb(" + (p.r | 0) + "," + (p.g | 0) + "," + (p.b | 0) + ")";
+        ctx.fillRect(p.x, p.y, 2, 2);
+      }
+      ctx.globalCompositeOperation = "source-over";
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.033, (now - last) / 1000);
+      last = now; update(dt); draw(); requestAnimationFrame(loop);
+    }
+
+    const sources = [typeof PORTRAIT_SRC !== "undefined" ? PORTRAIT_SRC : null, "rasm.jpg"].filter(Boolean);
+    let i = 0;
+    img.onerror = () => { if (i < sources.length) img.src = sources[i++]; };
+    img.onload = () => { build(); loader.classList.add("hide"); requestAnimationFrame(loop); };
+    img.src = sources[i++];
+    addEventListener("resize", () => { resize(); if (img.complete) build(); });
+  </script>
+</body>
+</html>
