@@ -26,6 +26,25 @@
       opacity: 0.45;
     }
     .hud a { color: #9ec8ff; text-decoration: none; }
+    .upload {
+      position: fixed;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 4;
+      border: 1px solid rgba(158, 200, 255, 0.45);
+      background: rgba(8, 12, 22, 0.72);
+      color: #cfe4ff;
+      padding: 12px 16px;
+      border-radius: 999px;
+      font-size: 12px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
+    }
+    .upload:active { transform: scale(0.97); }
+    #filePick { display: none; }
     #loader {
       position: fixed; inset: 0;
       display: grid; place-items: center;
@@ -42,6 +61,8 @@
   <div id="loader">Koinot ochilmoqda...</div>
   <canvas id="c"></canvas>
   <div class="hud"><a href="index.html">← Orqaga</a></div>
+  <input id="filePick" type="file" accept="image/*" />
+  <button class="upload" id="uploadBtn" type="button">Rasm yuklash</button>
 
   <script src="photo.js"></script>
   <script>
@@ -551,12 +572,38 @@
       requestAnimationFrame(loop);
     }
 
+    let loopStarted = false;
     img.onload = () => {
       buildScene(true);
       loader.classList.add("hide");
-      requestAnimationFrame(loop);
+      if (!loopStarted) {
+        loopStarted = true;
+        requestAnimationFrame(loop);
+      }
     };
     img.src = sources[si++];
+
+    const filePick = document.getElementById("filePick");
+    const uploadBtn = document.getElementById("uploadBtn");
+    let objectUrl = null;
+
+    uploadBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      filePick.click();
+    });
+
+    filePick.addEventListener("change", () => {
+      const file = filePick.files && filePick.files[0];
+      filePick.value = "";
+      if (!file || !file.type.startsWith("image/")) return;
+
+      loader.classList.remove("hide");
+      loader.textContent = "Yangi rasm yuklanmoqda...";
+
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+      objectUrl = URL.createObjectURL(file);
+      img.src = objectUrl;
+    });
 
     cosmosImg = new Image();
     cosmosImg.onload = () => { cosmosReady = true; };
