@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html lang="uz">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Kosmik xarita</title>
+  <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;1,600&family=Outfit:wght@300;400&display=swap" rel="stylesheet" />
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #02010a;
+      overflow: hidden;
+      font-family: Outfit, sans-serif;
+      color: #f4eef6;
+      touch-action: manipulation;
+    }
+    canvas { display: block; width: 100%; height: 100%; }
+    .hud {
+      position: fixed;
+      left: max(16px, env(safe-area-inset-left));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 4;
+    }
+    .hud a {
+      color: #c9b6ff;
+      text-decoration: none;
+      font-size: 12px;
+      letter-spacing: 0.16em;
+      text-transform: uppercase;
+    }
+    .hint {
+      position: fixed;
+      top: max(22px, env(safe-area-inset-top));
+      left: 0; right: 0;
+      text-align: center;
+      z-index: 4;
+      pointer-events: none;
+      font-size: 13px;
+      letter-spacing: 0.12em;
+      color: rgba(230, 210, 255, 0.8);
+      padding: 0 18px;
+    }
+    .msg {
+      position: fixed;
+      left: 50%;
+      top: 46%;
+      transform: translate(-50%, -50%) scale(0.92);
+      width: min(88vw, 420px);
+      text-align: center;
+      z-index: 5;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 1.2s ease, transform 1.2s ease;
+    }
+    .msg.show {
+      opacity: 1;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .msg h2 {
+      font-family: "Cormorant Garamond", serif;
+      font-weight: 600;
+      font-style: italic;
+      font-size: clamp(26px, 7vw, 40px);
+      line-height: 1.25;
+      color: #fff8e8;
+      text-shadow: 0 0 28px rgba(255, 190, 230, 0.7);
+    }
+    .msg p {
+      margin-top: 12px;
+      font-size: 12px;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: #c9b6ff;
+    }
+    .again {
+      position: fixed;
+      right: max(16px, env(safe-area-inset-right));
+      bottom: max(16px, env(safe-area-inset-bottom));
+      z-index: 5;
+      display: none;
+      border: 1px solid rgba(201, 182, 255, 0.4);
+      background: rgba(10, 8, 20, 0.7);
+      color: #e8dcff;
+      padding: 10px 14px;
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      cursor: pointer;
+    }
+    .again.show { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <div class="hint" id="hint">Yulduzlarni birma-bir bosing</div>
+  <div class="msg" id="msg">
+    <h2 id="text">Sen koinotdagi eng yorqin yulduzsan ✨</h2>
+    <p>constellation unlocked</p>
+  </div>
+  <div class="hud"><a href="index.html">← Orqaga</a></div>
+  <button class="again" id="again" type="button">Qayta</button>
+
+  <script>
+    const params = new URLSearchParams(location.search);
+    const custom = params.get("ism") || params.get("name") || "";
+    const message = custom
+      ? (custom + ", sen koinotdagi eng yorqin yulduzsan ✨")
+      : "Sen koinotdagi eng yorqin yulduzsan ✨";
+    document.getElementById("text").textContent = message;
+
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const hint = document.getElementById("hint");
+    const msg = document.getElementById("msg");
+    const again = document.getElementById("again");
+
+    let W = 0, H = 0, dpr = 1;
+    let stars = [];
+    let bgStars = [];
+    let next = 0;
+    let done = false;
+    let glow = 0;
+    const cosmos = new Image();
+    cosmos.src = "cosmos.png";
+
+    // Yurak shaklidagi yulduzlar (0..1 nisbiy)
+    const heart = [
+      [0.50, 0.28],
+      [0.38, 0.22],
+      [0.26, 0.28],
+      [0.22, 0.42],
+      [0.32, 0.56],
+      [0.50, 0.74],
+      [0.68, 0.56],
+      [0.78, 0.42],
+      [0.74, 0.28],
+      [0.62, 0.22],
+    ];
+
+    function resize() {
+      dpr = Math.min(devicePixelRatio || 1, 2);
+      W = canvas.width = Math.floor(innerWidth * dpr);
+      H = canvas.height = Math.floor(innerHeight * dpr);
+      canvas.style.width = innerWidth + "px";
+      canvas.style.height = innerHeight + "px";
+      layout();
+    }
+
+    function layout() {
+      const padX = W * 0.08;
+      const padY = H * 0.16;
+      stars = heart.map(([nx, ny], i) => ({
+        x: padX + nx * (W - padX * 2),
+        y: padY + ny * (H - padY * 2),
+        r: 7 * dpr,
+        lit: i < next,
+        pulse: Math.random() * 6.28,
+      }));
+      bgStars = [];
+      for (let i = 0; i < 90; i++) {
+        bgStars.push({
+          x: Math.random() * W,
+          y: Math.random() * H,
+          s: (0.6 + Math.random() * 1.6) * dpr,
+          tw: Math.random() * 6.28,
+        });
+      }
+    }
+
+    function reset() {
+      next = 0;
+      done = false;
+      glow = 0;
+      msg.classList.remove("show");
+      again.classList.remove("show");
+      hint.textContent = "Yulduzlarni birma-bir bosing";
+      layout();
+    }
+
+    function hit(x, y) {
+      x *= dpr; y *= dpr;
+      if (done) return;
+      const s = stars[next];
+      if (!s) return;
+      if (Math.hypot(s.x - x, s.y - y) < 28 * dpr) {
+        s.lit = true;
+        next++;
+        hint.textContent = next + " / " + stars.length;
+        if (next >= stars.length) {
+          done = true;
+          hint.textContent = "";
+          setTimeout(() => {
+            msg.classList.add("show");
+            again.classList.add("show");
+          }, 500);
+        }
+      }
+    }
+
+    canvas.addEventListener("click", (e) => hit(e.clientX, e.clientY));
+    canvas.addEventListener("touchstart", (e) => {
+      const t = e.touches[0];
+      if (t) hit(t.clientX, t.clientY);
+    }, { passive: true });
+    again.addEventListener("click", reset);
+    addEventListener("resize", resize);
+    resize();
+
+    function draw(t) {
+      ctx.fillStyle = "#02010a";
+      ctx.fillRect(0, 0, W, H);
+
+      if (cosmos.complete && cosmos.naturalWidth) {
+        const s = Math.max(W / cosmos.naturalWidth, H / cosmos.naturalHeight);
+        const dw = cosmos.naturalWidth * s;
+        const dh = cosmos.naturalHeight * s;
+        ctx.globalAlpha = 0.55;
+        ctx.drawImage(cosmos, (W - dw) / 2, (H - dh) / 2, dw, dh);
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.fillStyle = "rgba(0,0,0,0.35)";
+      ctx.fillRect(0, 0, W, H);
+
+      for (const b of bgStars) {
+        const tw = 0.25 + Math.sin(t * 0.002 + b.tw) * 0.3;
+        ctx.fillStyle = "rgba(255,255,255," + tw + ")";
+        ctx.fillRect(b.x, b.y, b.s, b.s);
+      }
+
+      if (done) glow = Math.min(1, glow + 0.012);
+
+      // Chiziqlar
+      ctx.lineJoin = "round";
+      ctx.lineCap = "round";
+      if (next > 1) {
+        ctx.beginPath();
+        ctx.moveTo(stars[0].x, stars[0].y);
+        for (let i = 1; i < next; i++) ctx.lineTo(stars[i].x, stars[i].y);
+        if (done) ctx.lineTo(stars[0].x, stars[0].y);
+        ctx.strokeStyle = "rgba(255, 210, 240," + (0.45 + glow * 0.45) + ")";
+        ctx.lineWidth = (1.4 + glow * 1.2) * dpr;
+        ctx.shadowColor = "#ffb4e0";
+        ctx.shadowBlur = 16 * dpr;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+
+      // Keyingi yulduzga nozik yo‘l
+      if (!done && next > 0 && next < stars.length) {
+        ctx.beginPath();
+        ctx.moveTo(stars[next - 1].x, stars[next - 1].y);
+        ctx.lineTo(stars[next].x, stars[next].y);
+        ctx.strokeStyle = "rgba(255,255,255,0.12)";
+        ctx.setLineDash([6 * dpr, 8 * dpr]);
+        ctx.lineWidth = 1 * dpr;
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+
+      stars.forEach((s, i) => {
+        s.pulse += 0.04;
+        const active = i === next && !done;
+        const lit = s.lit || done;
+        const pulse = 0.7 + Math.sin(s.pulse) * 0.3;
+        const r = s.r * (active ? 1.35 * pulse : lit ? 1.15 : 0.9);
+
+        const g = ctx.createRadialGradient(s.x, s.y, 0, s.x, s.y, r * 4);
+        g.addColorStop(0, lit ? "rgba(255,240,220,0.9)" : active ? "rgba(255,200,230,0.7)" : "rgba(180,190,255,0.25)");
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, r * 4, 0, Math.PI * 2);
+        ctx.fill();
+
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, r, 0, Math.PI * 2);
+        ctx.fillStyle = lit ? "#fff6e8" : active ? "#ffe0f0" : "rgba(210,220,255,0.55)";
+        ctx.fill();
+
+        if (active) {
+          ctx.font = (10 * dpr) + "px Outfit, sans-serif";
+          ctx.fillStyle = "rgba(255,255,255,0.75)";
+          ctx.textAlign = "center";
+          ctx.fillText(String(i + 1), s.x, s.y - r * 2.4);
+        }
+      });
+
+      requestAnimationFrame(draw);
+    }
+    requestAnimationFrame(draw);
+  </script>
+</body>
+</html>
